@@ -15,5 +15,5 @@ S1   d s s gi SWP
 Dbody d s DBODY
 
 .MODEL SWP SW(Vt={Vth} Vh=0.3 Ron={Ron} Roff={Roff})
-.MODEL DBODY D(IS=1e-12 N=1 RS=0.01 CJO=0)
+.MODEL DBODY D(IS=1e-12 N=1 RS=0.01 CJO=10p)
 .ENDS IDEAL_PFET

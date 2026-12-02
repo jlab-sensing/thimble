@@ -10,7 +10,6 @@ from sim.models import (
     ConstantSource,
 )
 
-
 class MyConfig(CapacitorStorageSimConfig):
     def callback(self, time: float):
 
@@ -40,7 +39,7 @@ class MyConfig(CapacitorStorageSimConfig):
 
 cap_values = [10e-6, 100e-6]
 
-src = ConstantSource(0.1, voltage=2.0, duration=2, dt=1)
+src = ConstantSource(0.1, voltage=2.0, duration=2, dt=0.1)
 caps = [Capacitor(c) for c in cap_values]
 sink = ConstantSink(0.1)
 
