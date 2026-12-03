@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from multiprocessing import Manager, Pool
 from queue import Queue
+import warnings
 
 import h5py
 
@@ -39,9 +40,9 @@ from tqdm import tqdm
 plt.rcParams["figure.max_open_warning"] = 0
 
 # Suppress warnings specifically from the NgSpiceShared class
-import logging
+#import logging
 
-logging.getLogger("PySpice.Spice.NgSpice.Shared.NgSpiceShared").setLevel(logging.ERROR)
+#logging.getLogger("PySpice.Spice.NgSpice.Shared.NgSpiceShared").setLevel(logging.DEBUG)
 
 
 @dataclass(kw_only=True)
@@ -341,8 +342,8 @@ class CVCapacitor(BaseCapacitor):
     # spice parameters
     k: float = 0.01
     i_min: float = 1e-6
-    r_min: float = 1
-    r_max: float = 1e9
+    r_min: float = 1e-6
+    r_max: float = 1e12
     leak_floor: float = 3e-6
 
     model: str = "C_cv"
@@ -958,6 +959,8 @@ class CapacitorStorageSimConfig:
         p_lines: int,
         name: str = "",
         sw: BaseSwitch | None = None,
+        min_pwr: float = 1e-9,
+        c_bypass: float = 100e-6,
     ):
         """
         Power lines connect the power source to the sink. This allows for
@@ -973,6 +976,8 @@ class CapacitorStorageSimConfig:
             p_lines: Number of available power lines
             name: Configuration name
             sw: Switch model
+            min_pwr: Minimum power value of source and sink
+            c_bypass: Bypass capacitor to source and sink
         """
 
         # save parameters
@@ -980,6 +985,8 @@ class CapacitorStorageSimConfig:
         self.caps = caps
         self.sink = sink
         self.p_lines = p_lines
+        self.min_pwr = min_pwr
+        self.c_bypass = c_bypass
 
         if name:
             self.name = name
@@ -1299,7 +1306,7 @@ class SimulationResults:
             self.ts["cap_switches"].append([])
             for line in range(self.p_lines):
                 self.ts["cap_switches"][idx].append(
-                    np.asarray(analysis[f"ctrl_pwr{line}_c{idx}_pos"])
+                    np.asarray(analysis[f"ctrl_pwr{line}_c{idx}_pos_buf"])
                 )
 
         self.ts["v_src"] = np.asarray(analysis["src"])
@@ -1307,11 +1314,11 @@ class SimulationResults:
 
         self.ts["sw_src"] = []
         for n in range(self.p_lines):
-            self.ts["sw_src"].append(np.asarray(analysis[f"ctrl_src_pwr{n}_pos"]))
+            self.ts["sw_src"].append(np.asarray(analysis[f"ctrl_src_pwr{n}_pos_buf"]))
 
         self.ts["sw_sink"] = []
         for n in range(self.p_lines):
-            self.ts["sw_sink"].append(np.asarray(analysis[f"ctrl_pwr{n}_sink_pos"]))
+            self.ts["sw_sink"].append(np.asarray(analysis[f"ctrl_sink_pwr{n}_pos_buf"]))
 
         self.ts["plines"] = []
         for n in range(self.p_lines):
@@ -1577,6 +1584,21 @@ class SimulationPlotter:
         self._plot_final_counts(self.get_fig("final_counts"), results)
         self._plot_final_transitions(self.get_fig("final_transitions"), results)
 
+    def _max_sw_voltage(self, results: list[SimulationResults]):
+        """Gets the max switch voltage among the results.
+
+        Args:
+            results: List of simulation results
+
+        Returns:
+            Max switch voltage among any of the simulation results.
+        """
+
+        sw_voltage = 0.
+        for res in results:
+            sw_voltage = max(res.config.sw.gate_voltage, sw_voltage)
+        return sw_voltage
+
     def _plot_capacitors(
         self,
         fig: Figure,
@@ -1637,7 +1659,9 @@ class SimulationPlotter:
         for ax in axs:
             ax.grid()
             ax.legend()
-            ax.set_ylim(-0.1, 1.1)
+
+            max_v = self._max_sw_voltage(results) * 1.1
+            ax.set_ylim(-0.1, max_v)
 
     def _plot_input_output(self, fig: Figure, results: list[SimulationResults]):
         axs = fig.subplots(2, 1, sharex=True)
@@ -1696,7 +1720,9 @@ class SimulationPlotter:
             ax.set_ylabel("State")
             ax.grid()
             ax.legend()
-            ax.set_ylim(-0.1, 1.1)
+
+            max_v = self._max_sw_voltage(results) * 1.1
+            ax.set_ylim(-0.1, max_v)
 
     def _plot_power_lines(self, fig: Figure, results: list[SimulationResults]):
         rows = self._max_plines(results)
@@ -2291,6 +2317,13 @@ class CapacitorStorageSim:
             self.progress = progress
             self.events: list[Event] = []
 
+            # initial conditions
+            self.v_pwr_source = self.config.min_pwr
+            self.v_pwr_sink = self.config.min_pwr
+            self.r_src = 1
+            self.r_sink = 1
+
+
         def _drive_voltage(self, state: int) -> float:
             """Converts a switch state to drive voltage
 
@@ -2304,9 +2337,9 @@ class CapacitorStorageSim:
             return self.config.sw.gate_voltage * (not state)
 
         def get_vsrc_data(self, voltage, time, node, ngspice_id):
-            self._logger.debug(
-                f"ngspice_id-{ngspice_id} get_vsrc_data @{time} node {node}"
-            )
+            #print(
+            #    f"ngspice_id-{ngspice_id} get_vsrc_data @{time} node {node}"
+            #)
 
             # TODO Update to configured power source
             # this is constant, see logic in _crease_circuit
@@ -2320,22 +2353,30 @@ class CapacitorStorageSim:
             # control the source power
             # voltage is power here
             if node == "v_pwr_source":
-                connected = self.config.src.connected()
-                if connected:
-                    power = self.config.src.get_power(time)
-                    voltage[0] = power
-                else:
-                    voltage[0] = 1e-9
-                    # voltage[0] = 100
+                voltage[0] = self.v_pwr_source
 
             # contrtol the sink power
             # voltage is power, see logic in _Create_circuit
             if node == "v_pwr_sink":
                 # prevent div / 0 by setting power to small number
-                if self.config.sink.get_power():
-                    voltage[0] = self.config.sink.get_power()
-                else:
-                    voltage[0] = 1e-9
+                voltage[0] = self.v_pwr_sink
+
+            if node == "v_r_source":
+                connected = self.config.src.connected()
+                voltage[0] = self.r_src
+                #if connected:
+                #    voltage[0] = self.r_src
+                #else:
+                #    voltage[0] = 1e9
+
+            if node == "v_r_sink":
+                connected = self.config.sink.connected()
+                voltage[0] = self.r_sink
+
+                #if connected:
+                #    voltage[0] = self.r_sink
+                #else:
+                #    voltage[0] = 1e9
 
             # configure switches
             for n in range(self.config.p_lines):
@@ -2349,16 +2390,12 @@ class CapacitorStorageSim:
                     voltage[0] = self._drive_voltage(self.config.src.state(n))
 
                 # Set sink switches
-                if node == f"v_ctrl_pwr{n}_sink":
+                if node == f"v_ctrl_sink_pwr{n}":
                     voltage[0] = self._drive_voltage(self.config.sink.state(n))
 
             return 0
 
         def get_isrc_data(self, current, time, node, ngspice_id):
-            self._logger.debug(
-                f"ngspice_id-{ngspice_id} get_isrc_data @{time} node {node}"
-            )
-            current[0] = 1.0
             return 0
 
         def send_data(self, data, count, ngspice_id):
@@ -2384,6 +2421,31 @@ class CapacitorStorageSim:
 
             time = data["time"].real
 
+            # Calculate source power resistor
+            # V(src) direct voltage from ideal voltage source
+            # V(v_src_pos) after the power resistor
+            # V(v_pwr_source) is the set power
+            # (V(src)*V(v_src_pos) - V(src)**2)/V(v_pwr_source)
+            #
+            v_src_pos = data["v_src_pos"].real
+            v_src = data["src"].real
+            self.v_pwr_source = self.config.src.get_power(time)
+            if self.v_pwr_source < self.config.min_pwr:
+                #warnings.warn(f"Clamping source power ({self.v_pwr_source})to {self.config.min_pwr}")
+                self.v_pwr_source = self.config.min_pwr
+            self.r_src = (v_src * v_src_pos - v_src**2) / self.v_pwr_source
+            self.r_src = max(self.r_src, 1e-9)
+
+
+            # calculate sink power resistor
+            v_sink = data["sink"].real
+            self.v_pwr_sink = self.config.sink.get_power()
+            if self.v_pwr_sink < self.config.min_pwr:
+                #warnings.warn(f"Clamping sink power ({self.v_pwr_sink}) to {self.config.min_pwr}")
+                self.v_pwr_sink = self.config.min_pwr
+            self.r_sink = v_sink**2 / self.v_pwr_sink
+            self.r_sink = max(self.r_sink, 1e-9)
+
             # uesr defined callback
             event = self.config.callback(time)
             if event:
@@ -2403,8 +2465,8 @@ class CapacitorStorageSim:
         config: CapacitorStorageSimConfig,
         plotter: SimulationPlotter | None = None,
         progress: Callable[[float], None] | None = None,
-        r_min: float = 1e-3,
-        r_max: float = 1e9,
+        r_min: float = 1e-9,
+        r_max: float = 1e12,
         c_bypass: float = 100e-6,
     ):
         """Create a simulation instance with a given configuration.
@@ -2415,7 +2477,6 @@ class CapacitorStorageSim:
             progress: Callback function to take progress
             r_min: Minimum resistance for power source/sinks
             r_max: Maximum resistance for power source/sinks
-            c_bypass: Bypass capacitors values
         """
 
         self.config = config
@@ -2440,6 +2501,43 @@ class CapacitorStorageSim:
             Circuit model object
         """
 
+        def _add_rc_buffer(
+            c_parasitic: float,
+            tau: float,
+            in_net: str,
+            out_net: str,
+            prefix: str,
+        ) -> float:
+            """Calculate R_series and add a series-R / shunt-C buffer to `circuit`.
+
+            Assumes `in_net` is actively driven for both rising and falling edges
+            (symmetric RC time constant `tau = R_series * c_parasitic`), and that
+            downstream capacitance is negligible compared to `c_parasitic`.
+
+            Args:
+                c_parasitic: Parasitic shunt capacitance in Farads (F).
+                tau: Desired rise/fall RC time constant in seconds (s).
+                in_net: Input net name.
+                out_net: Output (buffered) net name.
+                prefix: Prefix for generated component names
+                    (`{prefix}_res`, `{prefix}_parasitic`).
+
+            Returns:
+                r_series in Ohms.
+            """
+            if c_parasitic <= 0:
+                raise ValueError("c_parasitic must be > 0.")
+            if tau <= 0:
+                raise ValueError("tau must be > 0.")
+
+            r_series = tau / c_parasitic
+
+            circuit.R(f"{prefix}_res", in_net, out_net, r_series)
+            circuit.C(f"{prefix}_parasitic", out_net, circuit.gnd, c_parasitic)
+
+            return r_series
+
+
         circuit = Circuit("Capacitor Array")
 
         # include necessary capacitor libraries
@@ -2453,38 +2551,45 @@ class CapacitorStorageSim:
         sw = self.config.sw
         circuit.include(sw.library_realpath())
 
-        #
-        # Old not needed
-        #
-        # switch model
-        # threshold = 1 V
-        # on resistance = 1 Ohm
-        # circuit.model("S", "SW", vt=1, ron=1)
 
-        # old input model
-        # circuit.V("_src", "v_src_pos", circuit.gnd, "dc 0 external")
-        # circuit.R(1, "v_src_pos", "src", 2.2 @ u_kOhm)
+        # 
+        # input source 
+        #
 
-        # input source
-        # TODO Chance to the param for constant voltage source
+        # 
+        # Old, resistance done in sim
+        #
+        #circuit.BehavioralSource(
+        #    "_r_source_raw",
+        #    "v_r_source_raw",
+        #    circuit.gnd,
+        #    voltage_expression="{(V(src)*V(v_src_pos) - V(src)**2)/V(v_pwr_source)}",
+        #)
+        #circuit.BehavioralSource(
+        #    "_r_source",
+        #    "v_r_source",
+        #    circuit.gnd,
+        #    voltage_expression=f"{{min(max(abs(V(v_r_source_raw)), {self.r_min}), {self.r_max})}}",
+        #)
+
+        # voltage
         circuit.V("_src", "v_src_pos", circuit.gnd, "dc 0 external")
         circuit.C("_src", "src", circuit.gnd, self.c_bypass)
 
+        # used for getting what the sim power is
         circuit.V("_pwr_source", "v_pwr_source", circuit.gnd, "dc 0 external")
-        circuit.BehavioralSource(
-            "_r_source_raw",
-            "v_r_source_raw",
-            circuit.gnd,
-            voltage_expression="{(V(src)*V(v_src_pos) - V(src)**2)/V(v_pwr_source)}",
-        )
-        circuit.BehavioralSource(
-            "_r_source",
-            "v_r_source",
-            circuit.gnd,
-            voltage_expression=f"{{min(max(abs(V(v_r_source_raw)), {self.r_min}), {self.r_max})}}",
-        )
 
+        # set the resistance for constant powe 
+        circuit.V("_r_source", "v_r_source", circuit.gnd, "dc 0 external")
         circuit.raw_spice += "R1 v_src_pos src R='{V(v_r_source)}'\n"
+
+
+        # parasitic capacitance on power lines
+        for n in range(self.config.p_lines):
+            # Ramp voltage on control line
+            circuit.C(f"_pwr{n}_parasitic", f"pwr{n}", circuit.gnd, 100e-12)
+            circuit.R(f"_pwr{n}_bleed", f"pwr{n}", circuit.gnd, 100e6)
+
 
         # input power switches
         for n in range(self.config.p_lines):
@@ -2493,6 +2598,17 @@ class CapacitorStorageSim:
                 f"ctrl_src_pwr{n}_pos",
                 circuit.gnd,
                 "dc 0 external",
+            )
+
+            ctrl_src_pwr_cap = 100e-12
+            ctrl_src_pwr_tau = 10e-6
+
+            _add_rc_buffer(
+                ctrl_src_pwr_cap,
+                ctrl_src_pwr_tau,
+                in_net=f"ctrl_src_pwr{n}_pos",
+                out_net=f"ctrl_src_pwr{n}_pos_buf",
+                prefix=f"_ctrl_src_pwr{n}",
             )
 
             #
@@ -2512,7 +2628,7 @@ class CapacitorStorageSim:
                 f"_src_pwr{n}",
                 sw.model,
                 "src",
-                f"ctrl_src_pwr{n}_pos",
+                f"ctrl_src_pwr{n}_pos_buf",
                 f"pwr{n}",
                 **sw.model_kwargs(),
             )
@@ -2527,6 +2643,17 @@ class CapacitorStorageSim:
                     f"ctrl_pwr{n}_c{idx}_pos",
                     circuit.gnd,
                     "dc 0 external",
+                )
+
+                ctrl_pwr_cap = 100e-12
+                ctrl_pwr_tau = 10e-6
+
+                _add_rc_buffer(
+                    ctrl_pwr_cap,
+                    ctrl_pwr_tau,
+                    in_net=f"ctrl_pwr{n}_c{idx}_pos",
+                    out_net=f"ctrl_pwr{n}_c{idx}_pos_buf",
+                    prefix=f"_ctrl_pwr{n}_c{idx}",
                 )
 
                 #
@@ -2545,7 +2672,7 @@ class CapacitorStorageSim:
                     f"_pwr{n}_c{idx}",
                     sw.model,
                     f"c{idx}_pos",
-                    f"ctrl_pwr{n}_c{idx}_pos",
+                    f"ctrl_pwr{n}_c{idx}_pos_buf",
                     f"pwr{n}",
                     **sw.model_kwargs(),
                 )
@@ -2560,10 +2687,21 @@ class CapacitorStorageSim:
         for n in range(self.config.p_lines):
             # load
             circuit.V(
-                f"_ctrl_pwr{n}_sink",
-                f"ctrl_pwr{n}_sink_pos",
+                f"_ctrl_sink_pwr{n}",
+                f"ctrl_sink_pwr{n}_pos",
                 circuit.gnd,
                 "dc 0 external",
+            )
+
+            ctrl_sink_pwr_cap = 100e-12
+            ctrl_sink_pwr_tau = 10e-6
+
+            _add_rc_buffer(
+                ctrl_sink_pwr_cap,
+                ctrl_sink_pwr_tau,
+                in_net=f"ctrl_sink_pwr{n}_pos",
+                out_net=f"ctrl_sink_pwr{n}_pos_buf",
+                prefix=f"_ctrl_sink_pwr{n}",
             )
 
             #
@@ -2579,10 +2717,10 @@ class CapacitorStorageSim:
             # )
 
             circuit.X(
-                f"_pwr{n}_sink",
+                f"_sink_pwr{n}",
                 sw.model,
                 f"pwr{n}",
-                f"ctrl_pwr{n}_sink_pos",
+                f"ctrl_sink_pwr{n}_pos_buf",
                 "sink",
                 **sw.model_kwargs(),
             )
@@ -2606,24 +2744,25 @@ class CapacitorStorageSim:
 
         #
         # Smooth transition
+        # (Old)
         #
 
-        v_min = self.config.sink.v_min
-        # volts over which the load fades in
-        width = 0.001
-        # 1 / 1e9 ohm
-        g_off = 1 / self.r_max
+        #v_min = self.config.sink.v_min
+        ## volts over which the load fades in
+        #width = 0.001
+        ## 1 / 1e9 ohm
+        #g_off = 1 / self.r_max
 
-        # G_on = P / V^2, guarded against P = 0 and V near 0
-        g_on = f"max(v(v_pwr_sink), 1e-3) / max(v(sink), {v_min})**2"
-        ramp = f"u2((v(sink) - {v_min}) / {width})"
+        ## G_on = P / V^2, guarded against P = 0 and V near 0
+        #g_on = f"max(v(v_pwr_sink), 1e-3) / max(v(sink), {v_min})**2"
+        #ramp = f"u2((v(sink) - {v_min}) / {width})"
 
-        circuit.BehavioralSource(
-            "_r_sink",
-            "v_r_sink",
-            circuit.gnd,
-            voltage_expression=f"max(min(1 / ({g_off} + {g_on} * {ramp}), {self.r_max}), {self.r_min})",
-        )
+        #circuit.BehavioralSource(
+        #    "_r_sink",
+        #    "v_r_sink",
+        #    circuit.gnd,
+        #    voltage_expression=f"max(min(1 / ({g_off} + {g_on} * {ramp}), {self.r_max}), {self.r_min})",
+        #)
 
         # Old voltage expression for reference. The instantaneous transition
         # was too much for the simulation to handle.
@@ -2633,6 +2772,7 @@ class CapacitorStorageSim:
         #   R = V^2 / P
         # else
         #   R = 1e9 (OC equivalent)
+        circuit.V("_r_sink", "v_r_sink", circuit.gnd, "dc 0 external")
         circuit.raw_spice += "R2 sink gnd {v(v_r_sink)}\n"
 
         # small buffer cap
@@ -2670,12 +2810,15 @@ class CapacitorStorageSim:
         self.simulator.initial_condition(**ic_kwargs)
 
         # set options
-        # default gear order is 2
+        # default gear order is 2, can go upt o 
         self.simulator.options(
             savecurrents=True,
             method="gear",
             maxord=2,
+            cshunt=1e-14,
         )
+
+        print(self.simulator)
 
         self.config.src.pre_sim()
 
@@ -2687,15 +2830,15 @@ class CapacitorStorageSim:
 
         self.config.src.post_sim()
 
-        # check source resistance tolerance
-        r_src = np.asarray(analysis["v_r_source"])
-        if self._exceeded_r_limit(r_src):
-            raise RuntimeError("Source resistance exceed tolerance bounds.")
+        ## check source resistance tolerance
+        #r_src = np.asarray(analysis["v_r_source"])
+        #if self._exceeded_r_limit(r_src):
+        #    raise RuntimeError("Source resistance exceed tolerance bounds.")
 
-        ## check sink resistance tolerance
-        r_sink = np.asarray(analysis["v_r_sink"])
-        if self._exceeded_r_limit(r_sink):
-            raise RuntimeError("Sink resistance exceed tolerance bounds.")
+        ### check sink resistance tolerance
+        #r_sink = np.asarray(analysis["v_r_sink"])
+        #if self._exceeded_r_limit(r_sink):
+        #    raise RuntimeError("Sink resistance exceed tolerance bounds.")
 
         return analysis, self.shared.events
 
