@@ -22,7 +22,7 @@ C1 1 2 {C}
 
 .ends
 
-.subckt C_cv p n Cval=1e-6 k=0.01 Imin=3u Rmin=1 Rmax=1M
+.subckt C_cv p n Cval=1e-6 k=0.01 Imin=3u Rmin=1u Rmax=1G
 * Ideal capacitor with voltage-proportional leakage and a minimum floor.
 *
 * Has minimum and maximum values for leakage resistance.
@@ -33,12 +33,12 @@ C1 1 2 {C}
 *
 *
 C1    p n {Cval}
-Rleak p n R='abs(v(p,n)) / max(k * Cval * abs(v(p,n)), Imin)'
+Rleak p n R='min(max(abs(v(p,n)) / max(k * Cval * abs(v(p,n)), Imin), Rmin), Rmax)'
 
 * Debug statements
-Brprobe rprobe 0 V='min(max(abs(v(p,n)) / max(k * Cval * abs(v(p,n)), Imin), Rmin), Rmax)'
-Bvprobe vprobe 0 V='v(p,n)'
-Bcvprobe cvprobe 0 V='k * Cval * abs(v(p,n))'
-Biprobe iprobe 0 V='abs(v(p,n)) / Imin'
+      *Brprobe rprobe 0 V='min(max(abs(v(p,n)) / max(k * Cval * abs(v(p,n)), Imin), Rmin), Rmax)'
+      *Bvprobe vprobe 0 V='v(p,n)'
+      *Bcvprobe cvprobe 0 V='k * Cval * abs(v(p,n))'
+      *Biprobe iprobe 0 V='abs(v(p,n)) / Imin'
 
 .ends C_cv

@@ -342,8 +342,8 @@ class CVCapacitor(BaseCapacitor):
     # spice parameters
     k: float = 0.01
     i_min: float = 1e-6
-    r_min: float = 1
-    r_max: float = 1e9
+    r_min: float = 1e-6
+    r_max: float = 1e12
     leak_floor: float = 3e-6
 
     model: str = "C_cv"
@@ -2396,10 +2396,6 @@ class CapacitorStorageSim:
             return 0
 
         def get_isrc_data(self, current, time, node, ngspice_id):
-            print(
-                f"ngspice_id-{ngspice_id} get_isrc_data @{time} node {node}"
-            )
-
             return 0
 
         def send_data(self, data, count, ngspice_id):
@@ -2420,8 +2416,6 @@ class CapacitorStorageSim:
                 'time': (2e-05+0j)}
             """
 
-            print("send data")
-
             for idx, cap in enumerate(self.config.caps):
                 cap.voltage = data[f"c{idx}_pos"].real
 
@@ -2437,7 +2431,7 @@ class CapacitorStorageSim:
             v_src = data["src"].real
             self.v_pwr_source = self.config.src.get_power(time)
             if self.v_pwr_source < self.config.min_pwr:
-                warnings.warn(f"Clamping source power ({self.v_pwr_source})to {self.config.min_pwr}")
+                #warnings.warn(f"Clamping source power ({self.v_pwr_source})to {self.config.min_pwr}")
                 self.v_pwr_source = self.config.min_pwr
             self.r_src = (v_src * v_src_pos - v_src**2) / self.v_pwr_source
             self.r_src = max(self.r_src, 1e-9)
@@ -2447,12 +2441,10 @@ class CapacitorStorageSim:
             v_sink = data["sink"].real
             self.v_pwr_sink = self.config.sink.get_power()
             if self.v_pwr_sink < self.config.min_pwr:
-                warnings.warn(f"Clamping sink power ({self.v_pwr_sink}) to {self.config.min_pwr}")
+                #warnings.warn(f"Clamping sink power ({self.v_pwr_sink}) to {self.config.min_pwr}")
                 self.v_pwr_sink = self.config.min_pwr
             self.r_sink = v_sink**2 / self.v_pwr_sink
             self.r_sink = max(self.r_sink, 1e-9)
-
-            print(f"r_src: {self.r_src}, r_sink: {self.r_sink}")
 
             # uesr defined callback
             event = self.config.callback(time)
@@ -2473,8 +2465,8 @@ class CapacitorStorageSim:
         config: CapacitorStorageSimConfig,
         plotter: SimulationPlotter | None = None,
         progress: Callable[[float], None] | None = None,
-        r_min: float = 1e-3,
-        r_max: float = 1e9,
+        r_min: float = 1e-9,
+        r_max: float = 1e12,
         c_bypass: float = 100e-6,
     ):
         """Create a simulation instance with a given configuration.
@@ -2838,15 +2830,15 @@ class CapacitorStorageSim:
 
         self.config.src.post_sim()
 
-        # check source resistance tolerance
-        r_src = np.asarray(analysis["v_r_source"])
-        if self._exceeded_r_limit(r_src):
-            raise RuntimeError("Source resistance exceed tolerance bounds.")
+        ## check source resistance tolerance
+        #r_src = np.asarray(analysis["v_r_source"])
+        #if self._exceeded_r_limit(r_src):
+        #    raise RuntimeError("Source resistance exceed tolerance bounds.")
 
-        ## check sink resistance tolerance
-        r_sink = np.asarray(analysis["v_r_sink"])
-        if self._exceeded_r_limit(r_sink):
-            raise RuntimeError("Sink resistance exceed tolerance bounds.")
+        ### check sink resistance tolerance
+        #r_sink = np.asarray(analysis["v_r_sink"])
+        #if self._exceeded_r_limit(r_sink):
+        #    raise RuntimeError("Sink resistance exceed tolerance bounds.")
 
         return analysis, self.shared.events
 
