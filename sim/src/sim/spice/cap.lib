@@ -33,7 +33,7 @@ C1 1 2 {C}
 *
 *
 C1    p n {Cval}
-Rleak p n R='min(max(abs(v(p,n)) / max(k * Cval * abs(v(p,n)), Imin), Rmin), Rmax)'
+Rleak p n R='abs(v(p,n)) / max(k * Cval * abs(v(p,n)), Imin)'
 
 * Debug statements
 Brprobe rprobe 0 V='min(max(abs(v(p,n)) / max(k * Cval * abs(v(p,n)), Imin), Rmin), Rmax)'

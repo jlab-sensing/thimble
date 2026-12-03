@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 from multiprocessing import Manager, Pool
 from queue import Queue
+import warnings
 
 import h5py
 
@@ -958,6 +959,8 @@ class CapacitorStorageSimConfig:
         p_lines: int,
         name: str = "",
         sw: BaseSwitch | None = None,
+        min_pwr: float = 1e-9,
+        c_bypass: float = 100e-6,
     ):
         """
         Power lines connect the power source to the sink. This allows for
@@ -973,6 +976,8 @@ class CapacitorStorageSimConfig:
             p_lines: Number of available power lines
             name: Configuration name
             sw: Switch model
+            min_pwr: Minimum power value of source and sink
+            c_bypass: Bypass capacitor to source and sink
         """
 
         # save parameters
@@ -980,6 +985,8 @@ class CapacitorStorageSimConfig:
         self.caps = caps
         self.sink = sink
         self.p_lines = p_lines
+        self.min_pwr = min_pwr
+        self.c_bypass = c_bypass
 
         if name:
             self.name = name
@@ -2291,6 +2298,13 @@ class CapacitorStorageSim:
             self.progress = progress
             self.events: list[Event] = []
 
+            # initial conditions
+            self.v_pwr_source = self.config.min_pwr
+            self.v_pwr_sink = self.config.min_pwr
+            self.r_src = 1
+            self.r_sink = 1
+
+
         def _drive_voltage(self, state: int) -> float:
             """Converts a switch state to drive voltage
 
@@ -2304,9 +2318,9 @@ class CapacitorStorageSim:
             return self.config.sw.gate_voltage * (not state)
 
         def get_vsrc_data(self, voltage, time, node, ngspice_id):
-            print(
-                f"ngspice_id-{ngspice_id} get_vsrc_data @{time} node {node}"
-            )
+            #print(
+            #    f"ngspice_id-{ngspice_id} get_vsrc_data @{time} node {node}"
+            #)
 
             # TODO Update to configured power source
             # this is constant, see logic in _crease_circuit
@@ -2320,28 +2334,30 @@ class CapacitorStorageSim:
             # control the source power
             # voltage is power here
             if node == "v_pwr_source":
-                connected = self.config.src.connected()
-                if connected:
-                    power = self.config.src.get_power(time)
-                    voltage[0] = power
-                else:
-                    voltage[0] = 1e-9
-                    # voltage[0] = 100
+                voltage[0] = self.v_pwr_source
 
             # contrtol the sink power
             # voltage is power, see logic in _Create_circuit
             if node == "v_pwr_sink":
                 # prevent div / 0 by setting power to small number
-                if self.config.sink.get_power():
-                    voltage[0] = self.config.sink.get_power()
-                else:
-                    voltage[0] = 1e-9
+                voltage[0] = self.v_pwr_sink
 
             if node == "v_r_source":
-                voltage[0] = 100
+                connected = self.config.src.connected()
+                voltage[0] = self.r_src
+                #if connected:
+                #    voltage[0] = self.r_src
+                #else:
+                #    voltage[0] = 1e9
 
             if node == "v_r_sink":
-                voltage[0] = 100
+                connected = self.config.sink.connected()
+                voltage[0] = self.r_sink
+
+                #if connected:
+                #    voltage[0] = self.r_sink
+                #else:
+                #    voltage[0] = 1e9
 
             # configure switches
             for n in range(self.config.p_lines):
@@ -2355,7 +2371,7 @@ class CapacitorStorageSim:
                     voltage[0] = self._drive_voltage(self.config.src.state(n))
 
                 # Set sink switches
-                if node == f"v_ctrl_pwr{n}_sink":
+                if node == f"v_ctrl_sink_pwr{n}":
                     voltage[0] = self._drive_voltage(self.config.sink.state(n))
 
             return 0
@@ -2392,6 +2408,33 @@ class CapacitorStorageSim:
 
             time = data["time"].real
 
+            # Calculate source power resistor
+            # V(src) direct voltage from ideal voltage source
+            # V(v_src_pos) after the power resistor
+            # V(v_pwr_source) is the set power
+            # (V(src)*V(v_src_pos) - V(src)**2)/V(v_pwr_source)
+            #
+            v_src_pos = data["v_src_pos"].real
+            v_src = data["src"].real
+            self.v_pwr_source = self.config.src.get_power(time)
+            if self.v_pwr_source < self.config.min_pwr:
+                warnings.warn(f"Clamping source power ({self.v_pwr_source})to {self.config.min_pwr}")
+                self.v_pwr_source = self.config.min_pwr
+            self.r_src = (v_src * v_src_pos - v_src**2) / self.v_pwr_source
+            self.r_src = max(self.r_src, 1e-9)
+
+
+            # calculate sink power resistor
+            v_sink = data["sink"].real
+            self.v_pwr_sink = self.config.sink.get_power()
+            if self.v_pwr_sink < self.config.min_pwr:
+                warnings.warn(f"Clamping sink power ({self.v_pwr_sink}) to {self.config.min_pwr}")
+                self.v_pwr_sink = self.config.min_pwr
+            self.r_sink = v_sink**2 / self.v_pwr_sink
+            self.r_sink = max(self.r_sink, 1e-9)
+
+            print(f"r_src: {self.r_src}, r_sink: {self.r_sink}")
+
             # uesr defined callback
             event = self.config.callback(time)
             if event:
@@ -2423,7 +2466,6 @@ class CapacitorStorageSim:
             progress: Callback function to take progress
             r_min: Minimum resistance for power source/sinks
             r_max: Maximum resistance for power source/sinks
-            c_bypass: Bypass capacitors values
         """
 
         self.config = config
