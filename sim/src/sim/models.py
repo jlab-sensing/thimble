@@ -1584,6 +1584,21 @@ class SimulationPlotter:
         self._plot_final_counts(self.get_fig("final_counts"), results)
         self._plot_final_transitions(self.get_fig("final_transitions"), results)
 
+    def _max_sw_voltage(self, results: list[SimulationResults]):
+        """Gets the max switch voltage among the results.
+
+        Args:
+            results: List of simulation results
+
+        Returns:
+            Max switch voltage among any of the simulation results.
+        """
+
+        sw_voltage = 0.
+        for res in results:
+            sw_voltage = max(res.config.sw.gate_voltage, sw_voltage)
+        return sw_voltage
+
     def _plot_capacitors(
         self,
         fig: Figure,
@@ -1644,7 +1659,9 @@ class SimulationPlotter:
         for ax in axs:
             ax.grid()
             ax.legend()
-            ax.set_ylim(-0.1, 1.1)
+
+            max_v = self._max_sw_voltage(results) * 1.1
+            ax.set_ylim(-0.1, max_v)
 
     def _plot_input_output(self, fig: Figure, results: list[SimulationResults]):
         axs = fig.subplots(2, 1, sharex=True)
@@ -1703,7 +1720,9 @@ class SimulationPlotter:
             ax.set_ylabel("State")
             ax.grid()
             ax.legend()
-            ax.set_ylim(-0.1, 1.1)
+
+            max_v = self._max_sw_voltage(results) * 1.1
+            ax.set_ylim(-0.1, max_v)
 
     def _plot_power_lines(self, fig: Figure, results: list[SimulationResults]):
         rows = self._max_plines(results)
