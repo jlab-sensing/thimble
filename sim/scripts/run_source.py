@@ -79,7 +79,7 @@ CACHE_TAG = "v1"                                      # change after editing cal
 # certificate and board rules; only the replanning trigger differs.
 THIMBLE = dict(qp_weighting="weighted", cap_limit=CAP_LIMIT, certificate="mixed",
                freeze_board=True, cover_board=False, replan_fallback="presolve",
-               forecast_gate=True, forecast_horizon=1, forecast_risk=0.0,
+               forecast_horizon=1, forecast_risk=0.0,
                visit_rule="ceil", visit_depth=2)
 ARMS = {
     "thimble_noreplan": dict(THIMBLE, replan_trigger="depth", replan_depth=-1),

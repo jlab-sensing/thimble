@@ -43,7 +43,7 @@ from .models import (
 from .state_machines import MATRSinkSM, Task, init_MATRSinkSM
 
 REPLAN_TRIGGERS = ("depth", "forecast")
-VISIT_RULES = ("one", "ceil", "max")
+VISIT_RULES = ("one", "exp", "max")
 CERTIFICATES = ("current", "capacity", "mixed")
 REPLAN_FALLBACKS = ("presolve", "keep")
 WAKE_RULES = ("energy", "vmax")
@@ -180,27 +180,22 @@ def expected_visits(
     return visits
 
 
-def visit_counts(P, start: int, depth: int, rule: str = "ceil") -> np.ndarray | None:
+def visit_counts(P, start: int, depth: int, rule: str = "exp") -> np.ndarray | None:
     """
     n_i for the D + 1 tasks starting at `start` (the root plus `depth` more).
 
         "one"   None: every task counted once (the costs are not scaled)
-        "ceil"  ceil(expected visits), from expected_visits()
+        "exp"   expected visits, from expected_visits()
         "max"   the most visits any reachable trajectory makes, from
-                leaf_distribution with a one-hot energy vector
-
-    Because the most visits is an integer no smaller than the mean,
-    ceil(expected) <= max for every task: "max" is the worst-case bound,
-    "ceil" sits between the mean and it. A small tolerance keeps float
-    error (2.0000000000000004) from rounding up.
+                leaf_distribution with a one-hot weights vector
     """
 
     if rule not in VISIT_RULES:
         raise ValueError(f"visit rule must be one of {VISIT_RULES}, got {rule!r}")
     if rule == "one":
         return None
-    if rule == "ceil":
-        return np.ceil(expected_visits(np.asarray(P, dtype=float), start, depth) - 1e-9)
+    if rule == "exp":
+        return expected_visits(np.asarray(P, dtype=float), start, depth)
 
     n = len(P)
     out = np.zeros(n)
@@ -288,7 +283,10 @@ def forecast_brownout(
 
     first, risky = None, set()
     for j in sorted(set(plan)):
-        e = [costs[i][j] if plan[i] == j else 0.0 for i in range(len(plan))]
+        leak_j = caps[j].leakage * caps[j].voltage
+        e = [
+            costs[i][j] if plan[i] == j else tasks[i].duration * leak_j
+            for i in range(len(plan))]
         dist, marginal = leaf_distribution(P, e, start=start, steps=0)
         for D in range(horizon + 1):
             if D > 0:
@@ -299,6 +297,50 @@ def forecast_brownout(
                 risky |= {s for (s, E), p in dist.items() if E > available[j] and p > 0}
                 break
     return first, risky
+
+
+def energy_spread(marginal) -> float:
+    """Standard deviation of E under a leaf_distribution marginal {E: p}."""
+    E = np.fromiter(marginal.keys(), dtype=float)
+    p = np.fromiter(marginal.values(), dtype=float)
+    p = p / p.sum()
+    mean = p @ E
+    return float(np.sqrt(max(p @ (E - mean) ** 2, 0.0)))
+
+
+def spread_depth(P, energies, start: int, sigma_max: float, max_depth: int = 32):
+    """
+    Depth-replanning interval, Sec. (replan): the first depth d >= 1 at which
+    sigma_d, the standard deviation of the energy E drawn from the root
+    through the task at depth d (Eq. (leaf), no harvest, no leakage), reaches
+    sigma_max (J).
+
+    P[i][j]      transition probabilities, task order
+    energies[i]  E_i, energy of one execution of task i (J)
+
+    sigma_d depends only on the root and the chain, not on the charge state,
+    so one call per replan sets the interval to the next one. Depth 0 is the
+    root task alone (sigma_0 = 0), so the interval is at least 1.
+
+    Returns (d, sigmas): d is that depth, or max_depth if sigma_d stays below
+    sigma_max up to max_depth (e.g. a deterministic chain); sigmas[k] is
+    sigma_k for k = 0..d.
+    """
+
+    if sigma_max < 0:
+        raise ValueError(f"sigma_max must be >= 0, got {sigma_max}")
+    if max_depth < 1:
+        raise ValueError(f"max_depth must be >= 1, got {max_depth}")
+
+    e = list(energies)
+    dist, marginal = leaf_distribution(P, e, start=start, steps=0)
+    sigmas = [energy_spread(marginal)]
+    for d in range(1, max_depth + 1):
+        dist, marginal = leaf_distribution(P, e, steps=1, dist=dist)
+        sigmas.append(energy_spread(marginal))
+        if sigmas[-1] >= sigma_max:
+            return d, sigmas
+    return max_depth, sigmas
 
 
 def build_operators(N: int, K: int):
@@ -356,7 +398,7 @@ def build_model(
     caps: list[Capacitor],
     energy_costs: np.ndarray,
     feasibility_costs: np.ndarray | None = None,
-    qp_weighting: str = "unweighted",
+    qp_weighting: str = "weighted",
     feasibility_mask: np.ndarray | None = None,
     extra_constraints: list | None = None,
 ) -> AssignmentModel:
@@ -749,10 +791,12 @@ class TaskAssigner:
         tasks,
         cap_limit,
         replan_depth,
-        qp_weighting="unweighted",
+        qp_weighting="weighted",
         certificate="mixed",
         freeze_board=True,
         cover_board=True,
+        sigma_max=None,
+        max_replan_depth=32,
     ):
         if certificate not in CERTIFICATES:
             raise ValueError(
@@ -775,6 +819,20 @@ class TaskAssigner:
         self.replan_depth = replan_depth
         self._planned_at = 0
         self.task_idx = {t.name: i for i, t in enumerate(tasks)}
+
+        # Depth replanning from the forecast spread (see depth_schedule):
+        # sigma_max in J, or None for the fixed interval replan_depth.
+        if sigma_max is not None and sigma_max < 0:
+            raise ValueError(f"sigma_max must be >= 0 or None, got {sigma_max}")
+        if max_replan_depth < 1:
+            raise ValueError(f"max_replan_depth must be >= 1, got {max_replan_depth}")
+        self.sigma_max = sigma_max
+        self.max_replan_depth = max_replan_depth
+        self.task_energy = [t.cost * t.duration for t in tasks]  # E_i (J)
+        self._next_replan_at = None
+        self._spread_chain = None  # P the cached intervals were computed for
+        self._spread_cache = {}  # root -> interval, for _spread_chain
+        self.replan_intervals = []  # (depth, interval) at each scheduling
 
     def presolve(self):
         # make list of fully-charged cap energies for all caps in self.caps.
@@ -894,15 +952,62 @@ class TaskAssigner:
 
         return solve_assignment(model)
 
-    def should_schedule(self, config=None):
+    def depth_schedule(self, config=None, root=None, P=None):
+        """
+        Depth replanning: True on the transition at which a replan is due.
+
+        sigma_max None: a fixed interval, replanning whenever config.depth is
+            a multiple of replan_depth (the previous behavior).
+        sigma_max set:  the interval to the next replan is set when this one
+            fires, by spread_depth from `root` (the task index the replan is
+            rooted at) under `P` (transition rows, task order): the first depth
+            at which sigma_d >= sigma_max. The first interval is set on the
+            first call, from the starting task. A learned chain enters through
+            P, so the interval changes when the root or the estimate does.
+
+        replan_depth <= 0 disables replanning in both modes (static map).
+        config.depth counts changes of task, so for a chain with self-loops
+        it would lag the depth that leaf_distribution counts.
+        """
         if config is None or self.replan_depth <= 0:
             return False
-        if config.depth % self.replan_depth or config.depth == getattr(
-            self, "_planned_at", 0
-        ):
+        if self.sigma_max is None:
+            if config.depth % self.replan_depth or config.depth == getattr(
+                self, "_planned_at", 0
+            ):
+                return False
+            self._planned_at = config.depth
+            return True
+
+        if root is None or P is None:
+            raise ValueError("depth_schedule with sigma_max needs root and P")
+        if self._next_replan_at is None:
+            self._next_replan_at = config.depth + self._spread_interval(
+                config.depth, root, P
+            )
+            return False
+        if config.depth < self._next_replan_at:
             return False
         self._planned_at = config.depth
+        self._next_replan_at = config.depth + self._spread_interval(
+            config.depth, root, P
+        )
         return True
+
+    def _spread_interval(self, depth, root, P):
+        """spread_depth's interval from `root`, cached per root until P changes."""
+        key = np.asarray(P, dtype=float).tobytes()
+        if key != self._spread_chain:
+            self._spread_chain = key
+            self._spread_cache = {}
+        interval = self._spread_cache.get(root)
+        if interval is None:
+            interval, _ = spread_depth(
+                P, self.task_energy, root, self.sigma_max, self.max_replan_depth
+            )
+            self._spread_cache[root] = interval
+        self.replan_intervals.append((depth, interval))
+        return interval
 
 
 class LeacSimConfig(CapacitorStorageSimConfig):
@@ -913,25 +1018,31 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         replan_depth=3,
         harvest_routing="fallback",
         charge_band=0.05,
-        qp_weighting="unweighted",
+        qp_weighting="weighted",
         replan_trigger="depth",
         forecast_horizon=1,
         forecast_risk=0.0,
-        forecast_gate=True,
         visit_rule="one",
         visit_depth=3,
         certificate="mixed",
         freeze_board=True,
-        cover_board=True,
+        cover_board=False,
         replan_fallback="presolve",
         wake_rule="energy",
         wake_margin=1.1,
+        sigma_max=None,
+        max_replan_depth=32,
         **kwargs,
     ):
         super().__init__(**kwargs)
 
         self.cap_limit = cap_limit
 
+        # replan_depth: with replan_trigger="depth", the fixed number of
+        # transitions between replans (<= 0: never replan). sigma_max (J), if
+        # set, replaces it: each replan schedules the next at the first depth
+        # where the forecast spread sigma_d reaches sigma_max, capped at
+        # max_replan_depth (see TaskAssigner.depth_schedule).
         self.replan_depth = replan_depth
 
         # "children": charge only the caps of the active task's possible next
@@ -963,12 +1074,8 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         #               no harvest, some capacitor can be overdrawn within
         #               forecast_horizon transitions (1 = by the next task)
         #               with probability above forecast_risk (0 = "can")
-        # forecast_gate: when the forecast fires, replan only if some task that
-        #   can tip a capacitor over has another capacitor that holds enough
-        #   stored energy for one run of it now. Otherwise no new plan can
-        #   avoid the wait for charge, and the replan is skipped.
         # visit_rule: n_i for replans over visit_depth transitions from the
-        #   active task: "one" (previous behavior), "ceil" (ceil of expected
+        #   active task: "one" (previous behavior), "exp" (expected
         #   visits) or "max" (worst case over reachable trajectories). The
         #   counts scale d_ij, so they act through the weighted objective.
         if replan_trigger not in REPLAN_TRIGGERS:
@@ -982,7 +1089,6 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         self.replan_trigger = replan_trigger
         self.forecast_horizon = forecast_horizon
         self.forecast_risk = forecast_risk
-        self.forecast_gate = bool(forecast_gate)
         self.visit_rule = visit_rule
         self.visit_depth = visit_depth
         # Replans (see TaskAssigner.assign): certificate "current", "capacity"
@@ -1028,6 +1134,8 @@ class LeacSimConfig(CapacitorStorageSimConfig):
             certificate=certificate,
             freeze_board=freeze_board,
             cover_board=cover_board,
+            sigma_max=sigma_max,
+            max_replan_depth=max_replan_depth,
         )
 
         result = self.assigner.presolve()
@@ -1151,10 +1259,10 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         self._update_sink()
 
     def set_plan(self, z):
-        """Replace the starting plan (e.g. an injected static plan). The plan
-        also becomes the board and the replan fallback."""
+        """Replace the starting plan (e.g. an injected static plan).
+        The plan also becomes the board."""
         self.assignment = np.array(z, dtype=float)
-        self.presolve_assignment = np.array(z, dtype=float)
+        # self.presolve_assignment = np.array(z, dtype=float)
         self.assigner.set_board(z)
 
     def _transition_rows(self):
@@ -1168,11 +1276,23 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         """Depth trigger or forecast trigger (see replan_trigger)."""
         fire = False
         if self.replan_trigger == "depth":
-            fire = self.assigner.should_schedule(self)
+            if self.assigner.sigma_max is None:
+                fire = self.assigner.depth_schedule(self)
+            else:
+                # Rooted where callback roots the replan, so the interval it
+                # schedules is measured from the replan's own root.
+                root = (
+                    active
+                    if active not in (None, "sleep")
+                    else (self.last_substate or "measure")
+                )
+                fire = self.assigner.depth_schedule(
+                    self, root=self.assigner.task_idx[root], P=self._transition_rows()
+                )
 
         if self.replan_trigger == "forecast" and active not in (None, "sleep"):
             # Once per task start (including a restart after a pause), so the
-            # check is edge-triggered like should_schedule. Checking at the
+            # check is edge-triggered like depth_schedule. Checking at the
             # start rather than the last step gives the same answer under the
             # no-harvest assumption, and gives the new plan the whole task to
             # charge the capacitors it assigns to the next tasks.
@@ -1200,7 +1320,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
                 if depth is not None:
                     self.forecast_triggers += 1
                     board = self._board(cap_of)
-                    if not self.forecast_gate or self._replan_can_help(
+                    if self._replan_can_help(
                         risky, plan, costs, available, board
                     ):
                         fire = True
@@ -1217,7 +1337,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         )
 
     def _board(self, cap_of):
-        """Board capacitors: the presolve's (or injected plan's) hardware.
+        """Board capacitors: the presolve's hardware.
         Falls back to the caps the current plan uses if no board is set."""
         board = getattr(self.assigner, "board", None)
         if board is None:

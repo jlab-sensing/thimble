@@ -160,6 +160,9 @@ class MATRSinkSM(StateChart):
             except Exception:
                 pass
 
+    def update_transitions(self, a, b):
+        self.transitions = make_transition_matrix(a, b)
+
     def _p(self, src, dst):
         return self.transitions[src][self.TASK_NAMES.index(dst)]
 
@@ -221,12 +224,6 @@ class MATRSinkSM(StateChart):
 
     def on_enter_sleep(self, target, source=None):
         if source is None or source.id != "sleep":
-            # print(f"{time:.6f}:    Exiting {source.id} and entering {target.id}")
-            self.task_start = self.time
-            self.load_value = 0.0
-
-    def on_enter_replan(self, target, source=None):
-        if source is None or source.id != "replan":
             # print(f"{time:.6f}:    Exiting {source.id} and entering {target.id}")
             self.task_start = self.time
             self.load_value = 0.0

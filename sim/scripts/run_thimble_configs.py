@@ -52,7 +52,6 @@ if __name__ == "__main__":
             #   (with replan_trigger="depth", -1 means no replanning: a static plan)
             "forecast_horizon": 1,  # h: transitions the forecast looks ahead
             "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
-            "forecast_gate": True,  # skip a replan no other board capacitor could help with
             # --- what a replan solves
             "visit_rule": "ceil",  # visit counts n_i: "one" | "ceil" (expected, rounded up) | "max" (worst case)
             "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
