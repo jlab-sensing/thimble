@@ -796,6 +796,7 @@ class BonitoSource(Source):
         power = power_ds[self.idx]
 
         return power*64
+        # return power
 
     def pre_sim(self):
         """Open file once in simulation."""
@@ -880,17 +881,6 @@ class SMSink(Sink):
     def run_sm(self):
         # print('cycle:', self.sm.charged())
         self.sm.send("cycle")
-
-        current_id = self.sm._get_current_state_id()
-        # print(current_id)
-        if current_id == "sleep" and self.sm.charged():
-            # print('wake')
-            # energy = self.sm.cap.energy
-            # min_energy = self.sm.cap.min_energy
-            # projected_energy = energy + self.sm.load_value * self.sm.remaining_time
-            #
-            # print(f'{self.sm.time:.6f}: waking ({energy}, {projected_energy}, {min_energy})')
-            self.sm.send("wake")
 
     def get_power(self) -> float:
         """Gets power consumption of current state.
