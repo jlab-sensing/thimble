@@ -24,6 +24,7 @@ qp_weighting (operator P in the QP objective):
 from __future__ import annotations
 
 import time
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -48,6 +49,7 @@ CERTIFICATES = ("current", "capacity", "mixed")
 REPLAN_FALLBACKS = ("presolve", "keep")
 WAKE_RULES = ("energy", "vmax")
 QP_WEIGHTINGS = ("unweighted", "weighted")
+CHAIN_ESTIMATES = ("true", "learned")
 _OK = ("OPTIMAL", "FEASIBLE")
 
 
@@ -256,7 +258,8 @@ def near_term_rows(K: int, N: int, paths, costs, stored):
 
 
 def forecast_brownout(
-    P, plan, costs, available, start: int, horizon: int, risk: float = 0.0
+    P, plan, costs, available, start: int, horizon: int,
+    risk: float = 0.0, idle=None
 ):
     """
     Forecast capacitor overdraw along the task tree, assuming no harvest.
@@ -265,6 +268,13 @@ def forecast_brownout(
     plan[i]       capacitor of task i
     costs[i][j]   energy one execution of task i draws from capacitor j
     available[j]  usable energy stored in capacitor j now
+    idle[i][j]    energy capacitor j leaks while task i runs on another
+                  capacitor (None: 0)
+
+    Energy drawn from capacitor j along a trajectory is the sum of costs of
+    its tasks that run on j plus its leakage while the others run, so
+    leaf_distribution tracks it exactly with e_i = costs[i][j] for tasks on
+    j and idle[i][j] otherwise. Depth 0 is the root task itself.
 
     Energy drawn from capacitor j along a trajectory is the sum of costs of
     its tasks that run on j, so leaf_distribution tracks it exactly with
@@ -283,10 +293,10 @@ def forecast_brownout(
 
     first, risky = None, set()
     for j in sorted(set(plan)):
-        leak_j = caps[j].leakage * caps[j].voltage
         e = [
-            costs[i][j] if plan[i] == j else tasks[i].duration * leak_j
-            for i in range(len(plan))]
+            costs[i][j] if plan[i] == j else (0.0 if idle is None else idle[i][j])
+            for i in range(len(plan))
+        ]
         dist, marginal = leaf_distribution(P, e, start=start, steps=0)
         for D in range(horizon + 1):
             if D > 0:
@@ -341,6 +351,16 @@ def spread_depth(P, energies, start: int, sigma_max: float, max_depth: int = 32)
         if sigmas[-1] >= sigma_max:
             return d, sigmas
     return max_depth, sigmas
+
+
+def run_energy(task, cap, seconds=None) -> float:
+    """
+    Energy cap supplies while `task` runs on it for `seconds` (its whole
+    duration if None): the task's draw plus cap's leakage at its present
+    voltage, the one-run cost of Eq. (costs) with n_i = 1 and no switching.
+    """
+    seconds = task.duration if seconds is None else seconds
+    return (task.cost + cap.leakage * cap.voltage) * seconds
 
 
 def build_operators(N: int, K: int):
@@ -1032,17 +1052,18 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         wake_margin=1.1,
         sigma_max=None,
         max_replan_depth=32,
+        chain_estimate="true",
+        a_window=32,
+        b_window=32,
+        a_prior=(1.0, 1.0),
+        b_prior=(1.0, 1.0),
+        airbag=False,
         **kwargs,
     ):
         super().__init__(**kwargs)
 
         self.cap_limit = cap_limit
 
-        # replan_depth: with replan_trigger="depth", the fixed number of
-        # transitions between replans (<= 0: never replan). sigma_max (J), if
-        # set, replaces it: each replan schedules the next at the first depth
-        # where the forecast spread sigma_d reaches sigma_max, capped at
-        # max_replan_depth (see TaskAssigner.depth_schedule).
         self.replan_depth = replan_depth
 
         # "children": charge only the caps of the active task's possible next
@@ -1068,12 +1089,30 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         self.qp_weighting = qp_weighting
 
         # replan_trigger:
-        #   "depth"     every replan_depth task transitions (previous behavior)
+        #   "depth"     replan after a scheduled number of task transitions
+        #               (see TaskAssigner.depth_schedule):
+        #               sigma_max None: every replan_depth transitions
+        #                   (previous behavior).
+        #               sigma_max (J): each replan schedules the next at the
+        #                   first depth d >= 1 where sigma_d, the standard
+        #                   deviation of the energy forecast from the replan's
+        #                   root (leaf_distribution, no harvest), reaches
+        #                   sigma_max, capped at max_replan_depth. sigma_d
+        #                   depends only on the root and the chain, so a
+        #                   learned chain changes the interval from the next
+        #                   replan on.
+        #               replan_depth <= 0 never replans, in either mode.
+        #               sigma_max and max_replan_depth apply only to "depth".
         #   "forecast"  at each task start, enumerate trajectories from the
         #               active task with leaf_distribution and replan if, with
         #               no harvest, some capacitor can be overdrawn within
         #               forecast_horizon transitions (1 = by the next task)
-        #               with probability above forecast_risk (0 = "can")
+        #               with probability above forecast_risk (0 = "can"),
+        #               counting each capacitor's leakage while other
+        #               capacitors run tasks, and if a replan can help: some
+        #               task that tips a capacitor over has another board
+        #               capacitor storing enough for one run of it now
+        #               (_replan_can_help; otherwise counted in forecast_gated)
         # visit_rule: n_i for replans over visit_depth transitions from the
         #   active task: "one" (previous behavior), "exp" (expected
         #   visits) or "max" (worst case over reachable trajectories). The
@@ -1091,6 +1130,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         self.forecast_risk = forecast_risk
         self.visit_rule = visit_rule
         self.visit_depth = visit_depth
+
         # Replans (see TaskAssigner.assign): certificate "current", "capacity"
         #   or "mixed" (tasks within forecast_horizon against stored energy,
         #   later ones against a full charge); freeze_board keeps the presolve's
@@ -1111,12 +1151,35 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         self.replan_fallback = replan_fallback
         self.wake_rule = wake_rule
         self.wake_margin = wake_margin
+
+        # Execution (see _can_finish): a task runs only while its capacitor can
+        # supply the rest of it with no harvest, leakage counted (run_energy).
+        # airbag: when it cannot, replan rooted at the task if another board
+        #   capacitor stores enough for one run of it now (_replan_can_help),
+        #   and pause only if the new map still cannot finish it. False: pause
+        #   at once, as LEACS and the static map must, since they never replan.
+        self.airbag = airbag
+        self.airbag_replans = 0
+
         self.replan_fallbacks = 0
         self._forecast_key = None
         self.forecast_checks = 0
         self.forecast_triggers = 0
         self.forecast_gated = 0
         self.last_forecast = None
+
+        # chain_estimate: the transition probabilities the planner uses for
+        # visit counts, the replanning interval and certificate trajectories.
+        # The simulated node always walks self.sm.transitions.
+        #   "true"     the state machine's own probabilities (previous behavior)
+        #   "learned"  a and b from sliding-window beta-binomial posteriors,
+        #              Sec. (learning): the outcomes of the last a_window exits
+        #              from analyze and the last b_window exits from rx, with
+        #              priors Beta(*a_prior) and Beta(*b_prior)
+        #   (a, b)     fixed values in (0, 1), e.g. a stale estimate
+        # a = P(analyze -> measure) and b = P(rx -> tx), as in the paper. The
+        # exit windows fill in every mode, so the estimate can be logged.
+        self._set_chain_estimate(chain_estimate, a_window, b_window, a_prior, b_prior)
 
         self.assignment = None
 
@@ -1152,6 +1215,13 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         self.last_substate = None
         self.depth = 0
         self.full_lap = 0
+        self._reset_exits()
+
+        missing = {"measure", "analyze", "tx", "rx"} - set(self.assigner.task_idx)
+        if self.chain_estimate != "true" and missing:
+            raise ValueError(
+                f"chain_estimate={self.chain_estimate!r} needs tasks {sorted(missing)}"
+            )
 
     def callback(self, time):
         active, children = self.sm._get_task_state_id()
@@ -1165,14 +1235,37 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         pairs = self._decode_assignment_result(self.assignment)
         cap_of = {t: c for c, t in pairs}
 
-        # never run a task on a cap that cannot power the sink: pause and charge it
+        # Before the pause check: entering a task whose capacitor is empty, that
+        # check overwrites last_substate with the new task (the task to resume),
+        # which would hide the transition.
+        self._record_transition(active)
+
+        # Wake rule: a sleeping node resumes its task once that task's
+        # capacitor holds the wake threshold (see wake_rule).
+        if active == "sleep":
+            resume = self.last_substate or "measure"
+            j = cap_of[self.assigner.task_idx[resume]]
+            if self._charged(resume, self.caps[j]):
+                self.sm.send("wake")
+                active, children = self.sm._get_task_state_id()
+
+        # Execution rule: run a task only while its capacitor can finish it. If
+        # it cannot, the airbag first tries a replan onto another capacitor;
+        # otherwise pause and charge.
+        airbag_fired = False
         if active not in (None, "sleep"):
             j = cap_of[self.assigner.task_idx[active]]
-            if self.caps[j].voltage <= self.caps[j].v_min:
+            if self.airbag and not self._can_finish(active, self.caps[j]):
+                airbag_fired = self._airbag_replan(time, active, cap_of)
+                if airbag_fired:
+                    pairs = self._decode_assignment_result(self.assignment)
+                    cap_of = {t: c for c, t in pairs}
+                    j = cap_of[self.assigner.task_idx[active]]
+            if self._can_finish(active, self.caps[j]):
+                self.sm.cap = self.caps[j]
+            else:
                 self.sm.send("pause")
                 self.last_substate, active = active, "sleep"
-            else:
-                self.sm.cap = self.caps[j]
 
         assigned, charging = None, []
         if active == "sleep":
@@ -1181,33 +1274,10 @@ class LeacSimConfig(CapacitorStorageSimConfig):
             charging = [j]
             self.sm.cap = self.caps[j]  # wake test == charging cap
             task = self.assigner.tasks[resume]
-            if self.wake_rule == "energy":
-                # Capped at a full charge: with the margin, a tightly sized
-                # capacitor could otherwise never wake (2.2 mF holds 8.27 mJ;
-                # 1.1 x Transmit needs 8.69 mJ).
-                cap = self.caps[j]
-                full = 0.5 * cap.farads * (cap.v_max**2 - cap.v_min**2)
-                self.sm.wake_energy = min(
-                    self.wake_margin
-                    * (task.cost + cap.leakage * cap.voltage)
-                    * task.duration,
-                    full,
-                )
-            else:
-                self.sm.wake_energy = None  # MATRSinkSM.charged: V >= v_max
+
         elif active is not None:
             assigned = cap_of[self.assigner.task_idx[active]]
             charging = [cap_of[t] for t in np.ravel(children) if cap_of[t] != assigned]
-
-        # depth counts task-to-task transitions and rx->measure for metrics
-        if (
-            active not in (None, "sleep")
-            and self.last_substate
-            and active != self.last_substate
-        ):
-            self.depth += 1
-            if self.last_substate == "rx" and active == "measure":
-                self.full_lap += 1
 
         charging, feed_active = self._route_harvest(assigned, charging, cap_of, active)
 
@@ -1222,9 +1292,6 @@ class LeacSimConfig(CapacitorStorageSimConfig):
                 cap.disconnect(0)
                 cap.disconnect(1)
 
-        # The source sits on exactly one line. With both switches closed, the
-        # source node would join line 0 and line 1 and put the active cap in
-        # parallel with the charging caps.
         if feed_active:
             self.src.disconnect(0)
             self.src.connect(1)
@@ -1232,45 +1299,162 @@ class LeacSimConfig(CapacitorStorageSimConfig):
             self.src.disconnect(1)
             self.src.connect(0)
 
-        if self._should_replan(active, cap_of):
-            root = (
-                active
-                if active not in (None, "sleep")
-                else (self.last_substate or "measure")
-            )
-            try:
-                result = self.assigner.assign(
-                    time,
-                    visits=self._visits(active),
-                    root=self.assigner.task_idx[root],
-                    P=self._transition_rows(),
-                    horizon=self.forecast_horizon,
-                )
-            except ValueError:
-                result = None
-            if result is not None and result["status"] in ("OPTIMAL", "FEASIBLE"):
-                self.assignment = result["solution"]
-            elif self.replan_fallback == "presolve":
-                self.assignment = self.presolve_assignment.copy()
-                self.replan_fallbacks += 1
+        # _should_replan runs every step so trigger schedules advance; a solve
+        # the airbag already made this step is not repeated.
+        if self._should_replan(active, cap_of) and not airbag_fired:
+            self._replan(time, active)
 
         if active != "sleep":
             self.last_substate = active
         self._update_sink()
 
     def set_plan(self, z):
-        """Replace the starting plan (e.g. an injected static plan).
-        The plan also becomes the board."""
         self.assignment = np.array(z, dtype=float)
-        # self.presolve_assignment = np.array(z, dtype=float)
         self.assigner.set_board(z)
 
+    def _replan(self, time, active):
+        """Re-solve the map from the present charge state, rooted at the running
+        task (or, asleep, the task to resume); on a failed solve, apply
+        replan_fallback."""
+        root = (
+            active
+            if active not in (None, "sleep")
+            else (self.last_substate or "measure")
+        )
+        try:
+            result = self.assigner.assign(
+                time,
+                visits=self._visits(active),
+                root=self.assigner.task_idx[root],
+                P=self._transition_rows(),
+                horizon=self.forecast_horizon,
+            )
+        except ValueError:
+            result = None
+        if result is not None and result["status"] in ("OPTIMAL", "FEASIBLE"):
+            self.assignment = result["solution"]
+        elif self.replan_fallback == "presolve":
+            self.assignment = self.presolve_assignment.copy()
+            self.replan_fallbacks += 1
+
+    def _charged(self, name, cap):
+        """Wake rule: True once cap holds enough to start task `name`."""
+        if self.wake_rule == "vmax":
+            return cap.voltage >= cap.v_max  # as LEACS assumes
+        task = self.assigner.tasks[self.assigner.task_idx[name]]
+        full = 0.5 * cap.farads * (cap.v_max**2 - cap.v_min**2)
+        # Capped at a full charge: with the margin, a tightly sized capacitor
+        # could otherwise never wake (2.2 mF holds 8.27 mJ; 1.1 x Transmit
+        # needs 8.69 mJ).
+        return cap.energy - cap.min_energy >= min(self.wake_margin * run_energy(task, cap), full)
+
+    def _can_finish(self, name, cap):
+        """True if cap can supply the rest of the running task `name` with no
+        harvest: its draw and cap's leakage over the remaining time."""
+        task = self.assigner.tasks[self.assigner.task_idx[name]]
+        remaining = task.duration - (self.sm.time - self.sm.task_start)
+        return cap.energy - run_energy(task, cap, remaining) > cap.min_energy
+
+    def _airbag_replan(self, time, active, cap_of):
+        """Replan rooted at `active` if another board capacitor stores enough
+        for one run of it now. Returns True if it replanned."""
+        i = self.assigner.task_idx[active]
+        plan = [cap_of[k] for k in range(self.assigner.N)]
+        costs = [[run_energy(t, c) for c in self.caps] for t in self.assigner.tasks]
+        available = [max(c.energy - c.min_energy, 0.0) for c in self.caps]
+        if not self._replan_can_help({i}, plan, costs, available, self._board(cap_of)):
+            return False
+        self.airbag_replans += 1
+        self._replan(time, active)
+        return True
+
+    def _set_chain_estimate(self, chain_estimate, a_window, b_window, a_prior, b_prior):
+        """Validate and store the chain_estimate settings (see __init__)."""
+        if isinstance(chain_estimate, str):
+            if chain_estimate not in CHAIN_ESTIMATES:
+                raise ValueError(
+                    f"chain_estimate must be one of {CHAIN_ESTIMATES} or (a, b), "
+                    f"got {chain_estimate!r}"
+                )
+        else:
+            a, b = (float(v) for v in chain_estimate)
+            # Inside (0, 1) the estimate keeps the chain's nonzero entries, so
+            # the certificate's trajectories are unchanged, Sec. (learning).
+            if not (0.0 < a < 1.0 and 0.0 < b < 1.0):
+                raise ValueError(f"fixed (a, b) must lie in (0, 1), got {(a, b)}")
+            chain_estimate = (a, b)
+        if a_window < 1 or b_window < 1:
+            raise ValueError(
+                f"windows must be >= 1, got a_window={a_window}, b_window={b_window}"
+            )
+        a_prior = tuple(float(v) for v in a_prior)
+        b_prior = tuple(float(v) for v in b_prior)
+        # Positive pseudo-counts keep a-hat and b-hat in (0, 1), for the same reason.
+        if len(a_prior) != 2 or len(b_prior) != 2 or min(a_prior + b_prior) <= 0:
+            raise ValueError(
+                f"priors must be two positive pseudo-counts, got {a_prior}, {b_prior}"
+            )
+        self.chain_estimate = chain_estimate
+        self.a_window, self.b_window = int(a_window), int(b_window)
+        self.a_prior, self.b_prior = a_prior, b_prior
+
+    def _reset_exits(self):
+        """Empty the exit windows. 1 marks the branch the paper names:
+        analyze -> measure (probability a) or rx -> tx (probability b)."""
+        self.a_exits = deque(maxlen=self.a_window)
+        self.b_exits = deque(maxlen=self.b_window)
+
+    def _record_transition(self, active):
+        """Count a task-to-task transition into `active`, once per transition:
+        depth counts transitions, full_lap rx -> measure, and the exit windows
+        record each exit from analyze and rx."""
+        if active in (None, "sleep") or not self.last_substate:
+            return
+        if active == self.last_substate:
+            return
+        self.depth += 1
+        if self.last_substate == "analyze" and active in ("measure", "tx"):
+            self.a_exits.append(int(active == "measure"))
+        elif self.last_substate == "rx" and active in ("measure", "tx"):
+            self.b_exits.append(int(active == "tx"))
+            if active == "measure":
+                self.full_lap += 1
+
+    @staticmethod
+    def _posterior_mean(exits, prior):
+        """Beta posterior mean, Eq. (posterior): (alpha + s) / (alpha + beta + l)
+        for s ones among the l outcomes in the window."""
+        alpha, beta = prior
+        return (alpha + sum(exits)) / (alpha + beta + len(exits))
+
+    def posterior_ab(self):
+        """(a-hat, b-hat) from the exit windows, whatever chain_estimate is."""
+        return (
+            self._posterior_mean(self.a_exits, self.a_prior),
+            self._posterior_mean(self.b_exits, self.b_prior),
+        )
+
     def _transition_rows(self):
-        """Transition matrix rows in task order, from the state machine."""
-        return [
-            np.asarray(self.sm.transitions[t.name], dtype=float)
+        """Transition matrix rows in task order, as the planner sees them (see
+        chain_estimate). Fresh arrays, so the planner can never write to
+        self.sm.transitions, which the simulated node walks."""
+        rows = [
+            np.array(self.sm.transitions[t.name], dtype=float)
             for t in self.assigner.tasks
         ]
+        if self.chain_estimate == "true":
+            return rows
+        a, b = (
+            self.posterior_ab()
+            if self.chain_estimate == "learned"
+            else self.chain_estimate
+        )
+        i = self.assigner.task_idx
+        analyze, rx = np.zeros_like(rows[i["analyze"]]), np.zeros_like(rows[i["rx"]])
+        analyze[i["measure"]], analyze[i["tx"]] = a, 1.0 - a
+        rx[i["tx"]], rx[i["measure"]] = b, 1.0 - b
+        rows[i["analyze"]], rows[i["rx"]] = analyze, rx
+        return rows
 
     def _should_replan(self, active, cap_of):
         """Depth trigger or forecast trigger (see replan_trigger)."""
@@ -1279,8 +1463,6 @@ class LeacSimConfig(CapacitorStorageSimConfig):
             if self.assigner.sigma_max is None:
                 fire = self.assigner.depth_schedule(self)
             else:
-                # Rooted where callback roots the replan, so the interval it
-                # schedules is measured from the replan's own root.
                 root = (
                     active
                     if active not in (None, "sleep")
@@ -1292,10 +1474,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
 
         if self.replan_trigger == "forecast" and active not in (None, "sleep"):
             # Once per task start (including a restart after a pause), so the
-            # check is edge-triggered like depth_schedule. Checking at the
-            # start rather than the last step gives the same answer under the
-            # no-harvest assumption, and gives the new plan the whole task to
-            # charge the capacitors it assigns to the next tasks.
+            # check is edge-triggered like depth_schedule.
             key = (active, self.sm.task_start)
             if key != self._forecast_key:
                 self._forecast_key = key
@@ -1304,6 +1483,10 @@ class LeacSimConfig(CapacitorStorageSimConfig):
                 plan = [cap_of[i] for i in range(len(tasks))]
                 costs = [
                     [(c.leakage * c.voltage + t.cost) * t.duration for c in self.caps]
+                    for t in tasks
+                ]
+                idle = [
+                    [c.leakage * c.voltage * t.duration for c in self.caps]
                     for t in tasks
                 ]
                 available = [max(c.energy - c.min_energy, 0.0) for c in self.caps]
@@ -1315,6 +1498,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
                     start=self.assigner.task_idx[active],
                     horizon=self.forecast_horizon,
                     risk=self.forecast_risk,
+                    idle=idle,
                 )
                 self.last_forecast = depth
                 if depth is not None:

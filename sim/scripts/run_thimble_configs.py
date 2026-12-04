@@ -20,8 +20,8 @@ filepath = os.path.dirname(__file__)
 results_dir = os.path.join(filepath, "..", "data", "submission", "thimble", "")
 
 if __name__ == "__main__":
-    A = 0.5  # P(analyze -> measure)
-    B = 0.5  # P(rx -> tx)
+    A = 0.95  # P(analyze -> measure)
+    B = 0.03  # P(rx -> tx)
 
     # E6 catalog, millifarad decade: 1.0, 1.5, 2.2, 3.3, 4.7, 6.8 mF
     caps = capacitor_list(1e-3, 6.8e-3, decade="E6")
@@ -53,7 +53,7 @@ if __name__ == "__main__":
             "forecast_horizon": 1,  # h: transitions the forecast looks ahead
             "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
             # --- what a replan solves
-            "visit_rule": "ceil",  # visit counts n_i: "one" | "ceil" (expected, rounded up) | "max" (worst case)
+            "visit_rule": "exp",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
             "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
             "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
             #   | "current" (all vs stored) | "capacity" (all vs full charge)
@@ -66,6 +66,8 @@ if __name__ == "__main__":
             "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
             #   | "fallback" (then the running cap, then another board cap)
             "charge_band": 0.05,  # V: while awake, a cap at V_max counts as full until this far below
+            "a_window": 32,  # L_a, for the Beta-Binmoal model on probability a
+            "b_window": 32,  # L_b, for the Beta-Binmoal model on probability b
         },
         # names=[f"unweighted/src{i}" for i in range(4)],
         names=[f"weighted_replan_depth_vmax/src{i}" for i in range(4)],
