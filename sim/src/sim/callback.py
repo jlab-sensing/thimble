@@ -40,6 +40,7 @@ from .models import (
     LeacsCapacitor,
     SineSource,
     SMSink,
+    Event,
 )
 from .state_machines import MATRSinkSM, Task, init_MATRSinkSM
 
@@ -1223,7 +1224,21 @@ class LeacSimConfig(CapacitorStorageSimConfig):
                 f"chain_estimate={self.chain_estimate!r} needs tasks {sorted(missing)}"
             )
 
-    def callback(self, time):
+        self.events = []
+
+    def callback(self, time) -> list[Event]:
+        """One simulation step: wake, execution and airbag, harvest routing,
+        replanning. Returns this step's events:
+            "wake", "sleep"   the node resumed or paused its task
+            "replan"          a solve; failed=True when it failed, whatever
+                              replan_fallback then did
+            "airbag"          the airbag fired; failed=True when the task
+                              still had to pause (no capacitor could help, or
+                              the replan did not save it)
+        "replan" and "airbag" are point events, so they carry ignore=True, and
+        an airbag replan also logs its own "replan".
+        """
+        self.events = []
         active, children = self.sm._get_task_state_id()
 
         if self.sm.time == 0.0:
@@ -1248,6 +1263,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
             if self._charged(resume, self.caps[j]):
                 self.sm.send("wake")
                 active, children = self.sm._get_task_state_id()
+                self.events.append(Event("wake", time))
 
         # Execution rule: run a task only while its capacitor can finish it. If
         # it cannot, the airbag first tries a replan onto another capacitor;
@@ -1261,11 +1277,18 @@ class LeacSimConfig(CapacitorStorageSimConfig):
                     pairs = self._decode_assignment_result(self.assignment)
                     cap_of = {t: c for c, t in pairs}
                     j = cap_of[self.assigner.task_idx[active]]
-            if self._can_finish(active, self.caps[j]):
+
+            can_finish = self._can_finish(active, self.caps[j])
+            if airbag_fired:
+                self.events.append(
+                    Event("airbag", time, ignore=True, failed=not can_finish)
+                )
+            if can_finish:
                 self.sm.cap = self.caps[j]
             else:
                 self.sm.send("pause")
                 self.last_substate, active = active, "sleep"
+                self.events.append(Event("sleep", time))
 
         assigned, charging = None, []
         if active == "sleep":
@@ -1308,6 +1331,8 @@ class LeacSimConfig(CapacitorStorageSimConfig):
             self.last_substate = active
         self._update_sink()
 
+        return self.events
+
     def set_plan(self, z):
         self.assignment = np.array(z, dtype=float)
         self.assigner.set_board(z)
@@ -1331,11 +1356,14 @@ class LeacSimConfig(CapacitorStorageSimConfig):
             )
         except ValueError:
             result = None
-        if result is not None and result["status"] in ("OPTIMAL", "FEASIBLE"):
+
+        ok = result is not None and result["status"] in ("OPTIMAL", "FEASIBLE")
+        if ok:
             self.assignment = result["solution"]
         elif self.replan_fallback == "presolve":
             self.assignment = self.presolve_assignment.copy()
             self.replan_fallbacks += 1
+        self.events.append(Event("replan", time, ignore=True, failed=not ok))
 
     def _charged(self, name, cap):
         """Wake rule: True once cap holds enough to start task `name`."""
@@ -1357,12 +1385,14 @@ class LeacSimConfig(CapacitorStorageSimConfig):
 
     def _airbag_replan(self, time, active, cap_of):
         """Replan rooted at `active` if another board capacitor stores enough
-        for one run of it now. Returns True if it replanned."""
+        for one run of it now. Returns True if it replanned; whether that saved
+        the task is logged by callback, after it checks the task again."""
         i = self.assigner.task_idx[active]
         plan = [cap_of[k] for k in range(self.assigner.N)]
         costs = [[run_energy(t, c) for c in self.caps] for t in self.assigner.tasks]
         available = [max(c.energy - c.min_energy, 0.0) for c in self.caps]
         if not self._replan_can_help({i}, plan, costs, available, self._board(cap_of)):
+            self.events.append(Event("airbag", time, ignore=True, failed=True))
             return False
         self.airbag_replans += 1
         self._replan(time, active)
