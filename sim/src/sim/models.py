@@ -1077,7 +1077,7 @@ class CapacitorStorageSimConfig:
 
         return [c.farads for c in self.caps]
 
-    def callback(self, time: float) -> Event | None:
+    def callback(self, time: float) -> list[Event]:
         """Callback function to perform actions during sim runtime.
 
         This function should be overwritten by the user.
@@ -1207,7 +1207,7 @@ class SimulationResults:
         if not end:
             end = events[-1]
 
-        print(f"start: {start}, end: {end}")
+        # print(f"start: {start}, end: {end}")
 
         sorted_events = sorted(self.events)
         return sum(
@@ -2416,12 +2416,12 @@ class CapacitorStorageSim:
             # V(v_src_pos) after the power resistor
             # V(v_pwr_source) is the set power
             # (V(src)*V(v_src_pos) - V(src)**2)/V(v_pwr_source)
-            #
+
             v_src_pos = data["v_src_pos"].real
             v_src = data["src"].real
             self.v_pwr_source = self.config.src.get_power(time)
             if self.v_pwr_source < self.config.min_pwr:
-                #warnings.warn(f"Clamping source power ({self.v_pwr_source})to {self.config.min_pwr}")
+                # warnings.warn(f"Clamping source power ({self.v_pwr_source})to {self.config.min_pwr}")
                 self.v_pwr_source = self.config.min_pwr
             self.r_src = (v_src * v_src_pos - v_src**2) / self.v_pwr_source
             self.r_src = max(self.r_src, 1e-9)
@@ -2431,15 +2431,15 @@ class CapacitorStorageSim:
             v_sink = data["sink"].real
             self.v_pwr_sink = self.config.sink.get_power()
             if self.v_pwr_sink < self.config.min_pwr:
-                #warnings.warn(f"Clamping sink power ({self.v_pwr_sink}) to {self.config.min_pwr}")
+                # warnings.warn(f"Clamping sink power ({self.v_pwr_sink}) to {self.config.min_pwr}")
                 self.v_pwr_sink = self.config.min_pwr
             self.r_sink = v_sink**2 / self.v_pwr_sink
             self.r_sink = max(self.r_sink, 1e-9)
 
-            # uesr defined callback
-            event = self.config.callback(time)
-            if event:
-                self.events.append(event)
+            # user defined callback
+            events = self.config.callback(time)
+            if events:
+                self.events += events
 
             # progress callback
             if self.progress:
@@ -2542,11 +2542,11 @@ class CapacitorStorageSim:
         circuit.include(sw.library_realpath())
 
 
-        # 
-        # input source 
+        #
+        # input source
         #
 
-        # 
+        #
         # Old, resistance done in sim
         #
         #circuit.BehavioralSource(
@@ -2569,7 +2569,7 @@ class CapacitorStorageSim:
         # used for getting what the sim power is
         circuit.V("_pwr_source", "v_pwr_source", circuit.gnd, "dc 0 external")
 
-        # set the resistance for constant powe 
+        # set the resistance for constant powe
         circuit.V("_r_source", "v_r_source", circuit.gnd, "dc 0 external")
         circuit.raw_spice += "R1 v_src_pos src R='{V(v_r_source)}'\n"
 
@@ -2800,7 +2800,7 @@ class CapacitorStorageSim:
         self.simulator.initial_condition(**ic_kwargs)
 
         # set options
-        # default gear order is 2, can go upt o 
+        # default gear order is 2, can go upt o
         self.simulator.options(
             savecurrents=True,
             method="gear",
@@ -2808,7 +2808,7 @@ class CapacitorStorageSim:
             cshunt=1e-14,
         )
 
-        print(self.simulator)
+        # print(self.simulator)
 
         self.config.src.pre_sim()
 
