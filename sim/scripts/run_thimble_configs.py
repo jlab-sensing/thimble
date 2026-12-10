@@ -17,7 +17,7 @@ from sim.models import (
 from sim.state_machines import MATRSinkSM
 
 filepath = os.path.dirname(__file__)
-results_dir = os.path.join(filepath, "..", "data", "submission", "thimble", "")
+results_dir = os.path.join(filepath, "..", "data", "submission", "thimble")
 
 if __name__ == "__main__":
     A = 0.95  # P(analyze -> measure)
@@ -29,53 +29,171 @@ if __name__ == "__main__":
     configs = simulation_config_matrix(
         [CVCapacitor],
         caps,
-        [BonitoSource, BonitoSource, BonitoSource, BonitoSource],
+        [
+            BonitoSource,
+            BonitoSource,
+            BonitoSource,
+            BonitoSource,
+            BonitoSource,
+            BonitoSource
+        ],
         [
             {"duration": 3600, "downsample": 10000, "name": "node0"},
             {"duration": 3600, "downsample": 10000, "name": "node1"},
             {"duration": 3600, "downsample": 10000, "name": "node2"},
             {"duration": 3600, "downsample": 10000, "name": "node3"},
+            {"duration": 3600, "downsample": 10000, "name": "node4"},
+            {"duration": 3600, "downsample": 10000, "name": "node5"},
         ],
         [SMSink],
         {"sink": MATRSinkSM(a=A, b=B, seed=1)},
-        [LeacSimConfig],
-        {
-            # --- circuit (CapacitorStorageSimConfig); src, caps, sink and name come from this matrix
-            "p_lines": 2,  # switched power lines (charge line + load line)
-            "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
-            # --- design-time board and objective
-            "cap_limit": 2,  # M: most capacitors on the board
-            "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
-            # --- when to replan
-            "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
-            "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
-            #   (with replan_trigger="depth", -1 means no replanning: a static plan)
-            "forecast_horizon": 1,  # h: transitions the forecast looks ahead
-            "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
-            # --- what a replan solves
-            "visit_rule": "exp",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
-            "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
-            "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
-            #   | "current" (all vs stored) | "capacity" (all vs full charge)
-            "freeze_board": True,  # replans keep the design-time board
-            "cover_board": False,  # every board capacitor keeps at least one task
-            "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
-            # --- runtime
-            "wake_rule": "energy",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
-            "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
-            "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
-            #   | "fallback" (then the running cap, then another board cap)
-            "charge_band": 0.05,  # V: while awake, a cap at V_max counts as full until this far below
-            "a_window": 32,  # L_a, for the Beta-Binmoal model on probability a
-            "b_window": 32,  # L_b, for the Beta-Binmoal model on probability b
-        },
+        [LeacSimConfig, LeacSimConfig, LeacSimConfig, LeacSimConfig],
+        [
+            {
+                # --- circuit (CapacitorStorageSimConfig); src, caps, sink and name come from this matrix
+                "p_lines": 2,  # switched power lines (charge line + load line)
+                "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
+                # --- design-time board and objective
+                "cap_limit": 2,  # M: most capacitors on the board
+                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                # --- when to replan
+                "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
+                "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
+                #   (with replan_trigger="depth", -1 means no replanning: a static plan)
+                "forecast_horizon": 1,  # h: transitions the forecast looks ahead
+                "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
+                # --- what a replan solves
+                "visit_rule": "exp",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
+                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
+                #   | "current" (all vs stored) | "capacity" (all vs full charge)
+                "freeze_board": True,  # replans keep the design-time board
+                "cover_board": False,  # every board capacitor keeps at least one task
+                "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
+                # --- runtime
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
+                "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
+                #   | "fallback" (then the running cap, then another board cap)
+                "charge_band": 0.05,  # V: while awake, a cap at V_max counts as full until this far below
+                "a_window": 32,  # L_a, for the Beta-Binomial model on probability a
+                "b_window": 32,  # L_b, for the Beta-Binomial model on probability b
+                "sigma_max": 0.0025,  # None (do not adaptively set replan_depth) | float (replan to a depth where energy state uncertainty meets or exceeds sigma_max [units: J])
+                "airbag": True,  # engage the airbag replanning safety or not
+            },
+            {
+                # --- circuit (CapacitorStorageSimConfig); src, caps, sink and name come from this matrix
+                "p_lines": 2,  # switched power lines (charge line + load line)
+                "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
+                # --- design-time board and objective
+                "cap_limit": 2,  # M: most capacitors on the board
+                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                # --- when to replan
+                "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
+                "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
+                #   (with replan_trigger="depth", -1 means no replanning: a static plan)
+                "forecast_horizon": 1,  # h: transitions the forecast looks ahead
+                "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
+                # --- what a replan solves
+                "visit_rule": "exp",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
+                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
+                #   | "current" (all vs stored) | "capacity" (all vs full charge)
+                "freeze_board": True,  # replans keep the design-time board
+                "cover_board": False,  # every board capacitor keeps at least one task
+                "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
+                # --- runtime
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
+                "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
+                #   | "fallback" (then the running cap, then another board cap)
+                "charge_band": 0.05,  # V: while awake, a cap at V_max counts as full until this far below
+                "a_window": 32,  # L_a, for the Beta-Binmoal model on probability a
+                "b_window": 32,  # L_b, for the Beta-Binmoal model on probability b
+                "sigma_max": None,  # None (do not adaptively set replan_depth) | float (replan to a depth where energy state uncertainty meets or exceeds sigma_max)
+                "airbag": True,  # engage the airbag replanning safety or not
+            },
+            {
+                # --- circuit (CapacitorStorageSimConfig); src, caps, sink and name come from this matrix
+                "p_lines": 2,  # switched power lines (charge line + load line)
+                "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
+                # --- design-time board and objective
+                "cap_limit": 2,  # M: most capacitors on the board
+                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                # --- when to replan
+                "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
+                "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
+                #   (with replan_trigger="depth", -1 means no replanning: a static plan)
+                "forecast_horizon": 1,  # h: transitions the forecast looks ahead
+                "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
+                # --- what a replan solves
+                "visit_rule": "exp",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
+                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
+                #   | "current" (all vs stored) | "capacity" (all vs full charge)
+                "freeze_board": True,  # replans keep the design-time board
+                "cover_board": False,  # every board capacitor keeps at least one task
+                "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
+                # --- runtime
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
+                "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
+                #   | "fallback" (then the running cap, then another board cap)
+                "charge_band": 0.05,  # V: while awake, a cap at V_max counts as full until this far below
+                "a_window": 32,  # L_a, for the Beta-Binmoal model on probability a
+                "b_window": 32,  # L_b, for the Beta-Binmoal model on probability b
+                "sigma_max": 0.0025,  # None (do not adaptively set replan_depth) | float (replan to a depth where energy state uncertainty meets or exceeds sigma_max)
+                "airbag": False,  # engage the airbag replanning safety or not
+            },
+            {
+                # --- circuit (CapacitorStorageSimConfig); src, caps, sink and name come from this matrix
+                "p_lines": 2,  # switched power lines (charge line + load line)
+                "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
+                # --- design-time board and objective
+                "cap_limit": 2,  # M: most capacitors on the board
+                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                # --- when to replan
+                "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
+                "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
+                #   (with replan_trigger="depth", -1 means no replanning: a static plan)
+                "forecast_horizon": 1,  # h: transitions the forecast looks ahead
+                "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
+                # --- what a replan solves
+                "visit_rule": "exp",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
+                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
+                #   | "current" (all vs stored) | "capacity" (all vs full charge)
+                "freeze_board": True,  # replans keep the design-time board
+                "cover_board": False,  # every board capacitor keeps at least one task
+                "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
+                # --- runtime
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
+                "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
+                #   | "fallback" (then the running cap, then another board cap)
+                "charge_band": 0.05,  # V: while awake, a cap at V_max counts as full until this far below
+                "a_window": 32,  # L_a, for the Beta-Binmoal model on probability a
+                "b_window": 32,  # L_b, for the Beta-Binmoal model on probability b
+                "sigma_max": None,  # None (do not adaptively set replan_depth) | float (replan to a depth where energy state uncertainty meets or exceeds sigma_max)
+                "airbag": False,  # engage the airbag replanning safety or not
+            },
+        ],
         # names=[f"unweighted/src{i}" for i in range(4)],
-        names=[f"weighted_replan_depth_vmax/src{i}" for i in range(4)],
+        names=[
+            f"weighted_replan_adapt_airbag_vmax/src{i}" for i in range(6)
+        ] + [
+            f"weighted_replan_static_airbag_vmax/src{i}" for i in range(6)
+        ] + [
+            f"weighted_replan_adapt_noAirbag_vmax/src{i}" for i in range(6)
+        ] + [
+            f"weighted_replan_static_noAirbag_vmax/src{i}" for i in range(6)
+        ],
     )
 
     runner = SimulationRunner(configs, results_dir=results_dir)
     start = time.time()
     results = runner.run(progress_bar=True)
     print(f"runtime: {time.time() - start}")
-    runner.plot()
-    runner.show()
+    runner.save()
+    # runner.plot()
+    # runner.show()

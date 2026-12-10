@@ -1207,7 +1207,7 @@ class SimulationResults:
         if not end:
             end = events[-1]
 
-        print(f"start: {start}, end: {end}")
+        # print(f"start: {start}, end: {end}")
 
         sorted_events = sorted(self.events)
         return sum(

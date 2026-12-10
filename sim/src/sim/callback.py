@@ -1058,7 +1058,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         b_window=32,
         a_prior=(1.0, 1.0),
         b_prior=(1.0, 1.0),
-        airbag=False,
+        airbag=True,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -1131,6 +1131,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         self.forecast_risk = forecast_risk
         self.visit_rule = visit_rule
         self.visit_depth = visit_depth
+        self.sigma_max = sigma_max
 
         # Replans (see TaskAssigner.assign): certificate "current", "capacity"
         #   or "mixed" (tasks within forecast_horizon against stored energy,
@@ -1253,7 +1254,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         # Before the pause check: entering a task whose capacitor is empty, that
         # check overwrites last_substate with the new task (the task to resume),
         # which would hide the transition.
-        self._record_transition(active)
+        self._record_transition(active, time)
 
         # Wake rule: a sleeping node resumes its task once that task's
         # capacitor holds the wake threshold (see wake_rule).
@@ -1434,7 +1435,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         self.a_exits = deque(maxlen=self.a_window)
         self.b_exits = deque(maxlen=self.b_window)
 
-    def _record_transition(self, active):
+    def _record_transition(self, active, time):
         """Count a task-to-task transition into `active`, once per transition:
         depth counts transitions, full_lap rx -> measure, and the exit windows
         record each exit from analyze and rx."""
@@ -1449,6 +1450,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
             self.b_exits.append(int(active == "tx"))
             if active == "measure":
                 self.full_lap += 1
+        self.events.append(Event(f"{self.last_substate}2{active}", time))
 
     @staticmethod
     def _posterior_mean(exits, prior):
