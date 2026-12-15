@@ -249,7 +249,8 @@ class BaseCapacitor(SwitchedComponent, SpiceComponent):
     v_min: float = 1.65
     v_max: float = 3.2
     _leakage: float = 3e-6
-    initial_voltage: float = 1.3
+    # initial_voltage: float = 1.3
+    initial_voltage: float = 0.0
     voltage: float = 0.0
 
     @property
@@ -531,7 +532,7 @@ class PanasonicCapacitors:
 
 
 class Source(SwitchedComponent, ABC):
-    def __init__(self, duration: float, dt: float, voltage: float = 3.3):
+    def __init__(self, duration: float, dt: float, voltage: float = 5.0):
         """Initialize power source.
 
         Args:

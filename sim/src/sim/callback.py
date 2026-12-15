@@ -1032,6 +1032,13 @@ class TaskAssigner:
 
 
 class LeacSimConfig(CapacitorStorageSimConfig):
+    # charge_every_task: True starts every task only once its capacitor meets
+    #   the wake rule, as LEACS's trace replay charges to V_max before each
+    #   execution unit; False starts a task on residual charge whenever it can
+    #   finish. A class attribute so configs that leave it unset keep their
+    #   startup hashes (and saved results); set it on the instance to enable.
+    charge_every_task = False
+
     def __init__(
         self,
         # tasks,
@@ -1254,7 +1261,9 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         # Before the pause check: entering a task whose capacitor is empty, that
         # check overwrites last_substate with the new task (the task to resume),
         # which would hide the transition.
+        depth = self.depth
         self._record_transition(active, time)
+        entered = self.depth > depth  # active was entered from another task
 
         # Wake rule: a sleeping node resumes its task once that task's
         # capacitor holds the wake threshold (see wake_rule).
@@ -1268,18 +1277,24 @@ class LeacSimConfig(CapacitorStorageSimConfig):
 
         # Execution rule: run a task only while its capacitor can finish it. If
         # it cannot, the airbag first tries a replan onto another capacitor;
-        # otherwise pause and charge.
+        # otherwise pause and charge. With charge_every_task, a task entered
+        # from another task also pauses until its capacitor meets the wake rule.
         airbag_fired = False
         if active not in (None, "sleep"):
             j = cap_of[self.assigner.task_idx[active]]
-            if self.airbag and not self._can_finish(active, self.caps[j]):
+            wait = (
+                self.charge_every_task
+                and entered
+                and not self._charged(active, self.caps[j])
+            )
+            if not wait and self.airbag and not self._can_finish(active, self.caps[j]):
                 airbag_fired = self._airbag_replan(time, active, cap_of)
                 if airbag_fired:
                     pairs = self._decode_assignment_result(self.assignment)
                     cap_of = {t: c for c, t in pairs}
                     j = cap_of[self.assigner.task_idx[active]]
 
-            can_finish = self._can_finish(active, self.caps[j])
+            can_finish = not wait and self._can_finish(active, self.caps[j])
             if airbag_fired:
                 self.events.append(
                     Event("airbag", time, ignore=True, failed=not can_finish)

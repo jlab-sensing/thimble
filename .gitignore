@@ -4,6 +4,7 @@ shiny-train-manuscript/*
 *.pkl
 sim/scripts/figures/*
 sim/data/bonito/*
+**/variants.png
 
 ## KiCAD
 
