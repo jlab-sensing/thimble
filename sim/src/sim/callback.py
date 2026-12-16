@@ -450,6 +450,8 @@ def build_model(
                       with w = [standing_energy; d]: each capacitor's load is
                       its standing leakage over the standing time, when it is
                       on the board, plus the task energy assigned to it.
+                      Leakage then counts once, in L_j T: pass d_ij = E_i
+                      (no l_ij) and the run costs as feasibility_costs.
 
     feasibility_mask:
         Optional (N, K) boolean f_ij that replaces the mask computed from
@@ -900,16 +902,18 @@ class TaskAssigner:
             c.voltage = cap.v_max
             tmp.append(c)
 
-        energy_costs = [
-            [(c.leakage * c.voltage + t.cost) * t.duration for c in tmp]
-            for t in self.tasks
-        ]
+        # energy_costs = [
+        #     [(c.leakage * c.voltage + t.cost) * t.duration for c in tmp]
+        #     for t in self.tasks
+        # ]
+        run_costs, energy_costs = self._one_run_costs(tmp)
         model = build_model(
             N=self.N,
             K=self.K,
             M=self.M,
             caps=tmp,
             energy_costs=energy_costs,
+            feasibility_costs=run_costs,
             qp_weighting=self.qp_weighting,
             standing_energy=self._standing_energy(tmp),
         )
@@ -959,19 +963,21 @@ class TaskAssigner:
         # c.leakage is current -> p = IV = 0.01*C*V^2
         # c.energy = 0.5 * v**2 * c
         #   ==> p_leak = 0.01 C * V**2 = 0.02 * c.energy / 1 s
-        one_run = np.array(
-            [
-                [(c.leakage * c.voltage + t.cost) * t.duration for c in self.caps]
-                for t in self.tasks
-            ]
-        )
+        # one_run = np.array(
+        #     [
+        #         [(c.leakage * c.voltage + t.cost) * t.duration for c in self.caps]
+        #         for t in self.tasks
+        #     ]
+        # )
+        one_run, one_run_d = self._one_run_costs(self.caps)
 
-        # d_ij = n_i (E_i + l_ij), Eq. (costs). The per-pair mask keeps
-        # one-execution costs, so f_ij = 1 still means one run fits.
+        # d_ij = n_i (E_i + l_ij), Eq. (costs) (n_i E_i under "standing"). The
+        # per-pair mask keeps one-execution run costs, leakage included, so
+        # f_ij = 1 still means one run fits.
         if visits is None:
-            energy_costs = one_run
+            energy_costs = one_run_d
         else:
-            energy_costs = np.asarray(visits, dtype=float)[:, np.newaxis] * one_run
+            energy_costs = np.asarray(visits, dtype=float)[:, np.newaxis] * one_run_d
 
         stored = np.array([max(c.energy - c.min_energy, 0.0) for c in self.caps])
         full = np.array([c.farads * (c.v_max**2 - c.v_min**2) / 2 for c in self.caps])
@@ -1007,6 +1013,23 @@ class TaskAssigner:
         )
 
         return solve_assignment(model)
+
+    def _one_run_costs(self, caps):
+        """(run, d): one execution of each task on each capacitor, (N, K) in J.
+        run = (P_i + L_j) tau_i, the task's draw plus the capacitor's leakage
+        over the run: what must fit in the capacitor, Eq. (f). d is the
+        objective's cost: run, except under qp_weighting "standing", whose
+        L_j T already counts each board capacitor's leakage, so d = P_i tau_i
+        and leakage is not counted twice."""
+        run = np.array(
+            [
+                [(c.leakage * c.voltage + t.cost) * t.duration for c in caps]
+                for t in self.tasks
+            ]
+        )
+        if self.qp_weighting != "standing":
+            return run, run
+        return run, np.outer(self.task_energy, np.ones(len(caps)))
 
     def _standing_energy(self, caps):
         """L_j T: each capacitor's leakage power at its present voltage over
