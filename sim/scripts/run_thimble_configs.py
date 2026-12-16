@@ -20,7 +20,8 @@ filepath = os.path.dirname(__file__)
 results_dir = os.path.join(filepath, "..", "data", "submission", "thimble")
 # charge_every_task: see LeacSimConfig. True matches the LEACS baseline
 # (run_leacs_baseline.py), so the two differ only in their plans.
-CHARGE_EVERY_TASK = True
+# CHARGE_EVERY_TASK = True
+CHARGE_EVERY_TASK = False
 
 if __name__ == "__main__":
     A = 0.95  # P(analyze -> measure)
@@ -78,10 +79,10 @@ if __name__ == "__main__":
                 "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
                 # --- what a replan solves
                 "visit_rule": "exp",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
-                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "visit_depth": 1,  # D: transitions the visit counts cover (weighted objective only)
                 "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
                 #   | "current" (all vs stored) | "capacity" (all vs full charge)
-                "freeze_board": True,  # replans keep the design-time board
+                "freeze_board": False,  # replans keep the design-time board
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
@@ -111,10 +112,10 @@ if __name__ == "__main__":
                 "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
                 # --- what a replan solves
                 "visit_rule": "exp",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
-                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "visit_depth": 1,  # D: transitions the visit counts cover (weighted objective only)
                 "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
                 #   | "current" (all vs stored) | "capacity" (all vs full charge)
-                "freeze_board": True,  # replans keep the design-time board
+                "freeze_board": False,  # replans keep the design-time board
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
@@ -144,10 +145,10 @@ if __name__ == "__main__":
                 "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
                 # --- what a replan solves
                 "visit_rule": "exp",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
-                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "visit_depth": 1,  # D: transitions the visit counts cover (weighted objective only)
                 "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
                 #   | "current" (all vs stored) | "capacity" (all vs full charge)
-                "freeze_board": True,  # replans keep the design-time board
+                "freeze_board": False,  # replans keep the design-time board
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
@@ -177,10 +178,10 @@ if __name__ == "__main__":
                 "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
                 # --- what a replan solves
                 "visit_rule": "exp",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
-                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "visit_depth": 1,  # D: transitions the visit counts cover (weighted objective only)
                 "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
                 #   | "current" (all vs stored) | "capacity" (all vs full charge)
-                "freeze_board": True,  # replans keep the design-time board
+                "freeze_board": False,  # replans keep the design-time board
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
@@ -206,9 +207,9 @@ if __name__ == "__main__":
                 "forecast_horizon": 1,
                 "forecast_risk": 0.0,
                 "visit_rule": "exp",
-                "visit_depth": 2,
+                "visit_depth": 1,
                 "certificate": "mixed",
-                "freeze_board": True,
+                "freeze_board": False,
                 "cover_board": False,
                 "replan_fallback": "presolve",
                 "wake_rule": "vmax",
@@ -237,10 +238,10 @@ if __name__ == "__main__":
                 "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
                 # --- what a replan solves
                 "visit_rule": "one",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
-                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "visit_depth": 1,  # D: transitions the visit counts cover (weighted objective only)
                 "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
                 #   | "current" (all vs stored) | "capacity" (all vs full charge)
-                "freeze_board": True,  # replans keep the design-time board
+                "freeze_board": False,  # replans keep the design-time board
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
@@ -270,10 +271,10 @@ if __name__ == "__main__":
                 "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
                 # --- what a replan solves
                 "visit_rule": "one",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
-                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "visit_depth": 1,  # D: transitions the visit counts cover (weighted objective only)
                 "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
                 #   | "current" (all vs stored) | "capacity" (all vs full charge)
-                "freeze_board": True,  # replans keep the design-time board
+                "freeze_board": False,  # replans keep the design-time board
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
@@ -303,10 +304,10 @@ if __name__ == "__main__":
                 "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
                 # --- what a replan solves
                 "visit_rule": "one",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
-                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "visit_depth": 1,  # D: transitions the visit counts cover (weighted objective only)
                 "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
                 #   | "current" (all vs stored) | "capacity" (all vs full charge)
-                "freeze_board": True,  # replans keep the design-time board
+                "freeze_board": False,  # replans keep the design-time board
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
@@ -336,10 +337,10 @@ if __name__ == "__main__":
                 "forecast_risk": 0.0,  # epsilon: replan when P(overdraw within h) > epsilon
                 # --- what a replan solves
                 "visit_rule": "one",  # visit counts n_i: "one" | "exp" (expected) | "max" (worst case)
-                "visit_depth": 2,  # D: transitions the visit counts cover (weighted objective only)
+                "visit_depth": 1,  # D: transitions the visit counts cover (weighted objective only)
                 "certificate": "mixed",  # "mixed" (near tasks vs stored energy, later vs full charge)
                 #   | "current" (all vs stored) | "capacity" (all vs full charge)
-                "freeze_board": True,  # replans keep the design-time board
+                "freeze_board": False,  # replans keep the design-time board
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
@@ -365,9 +366,9 @@ if __name__ == "__main__":
                 "forecast_horizon": 1,
                 "forecast_risk": 0.0,
                 "visit_rule": "one",
-                "visit_depth": 2,
+                "visit_depth": 1,
                 "certificate": "mixed",
-                "freeze_board": True,
+                "freeze_board": False,
                 "cover_board": False,
                 "replan_fallback": "presolve",
                 "wake_rule": "vmax",
