@@ -43,7 +43,13 @@ from matplotlib.ticker import PercentFormatter
 from sim.callback import LeacSimConfig
 
 PASS_FAIL = ("replan", "airbag")  # events counted as <name>_pass / <name>_fail
-ASSIGNER_PARAMS = {"certificate", "freeze_board", "cover_board", "max_replan_depth"}
+ASSIGNER_PARAMS = {
+    "certificate",
+    "freeze_board",
+    "cover_board",
+    "max_replan_depth",
+    "standing_time",
+}
 DERIVED_PARAMS = {"planner", "trace", "node", "duration", "farads"}
 SOURCE_PARAMS = ("trace", "node")  # compare() averages over these by default
 SHORT = {  # report headers (energies in mJ there); events lose their n_ prefix
@@ -119,6 +125,7 @@ class RunParams:
     wake_margin: float
     sigma_max: float | None
     max_replan_depth: int
+    standing_time: float | None  # s, qp_weighting "standing" only
     chain_estimate: str | tuple[float, float]
     a_window: int
     b_window: int

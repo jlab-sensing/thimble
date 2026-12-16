@@ -65,7 +65,7 @@ if __name__ == "__main__":
                 "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
-                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -97,7 +97,7 @@ if __name__ == "__main__":
                 "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
-                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -129,7 +129,7 @@ if __name__ == "__main__":
                 "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
-                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -161,7 +161,7 @@ if __name__ == "__main__":
                 "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
-                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -192,7 +192,7 @@ if __name__ == "__main__":
                 "p_lines": 2,
                 "sw": None,
                 "cap_limit": 2,
-                "qp_weighting": "weighted",
+                "qp_weighting": "standing",
                 "replan_trigger": "depth",
                 "replan_depth": -1,  # the depth trigger never fires: a static plan
                 "forecast_horizon": 1,
@@ -219,7 +219,7 @@ if __name__ == "__main__":
                 "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
-                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -251,7 +251,7 @@ if __name__ == "__main__":
                 "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
-                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -283,7 +283,7 @@ if __name__ == "__main__":
                 "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
-                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -315,7 +315,7 @@ if __name__ == "__main__":
                 "sw": None,  # switch model, e.g. Switches.IdealSwitch(); None: the models.py default
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
-                "qp_weighting": "weighted",  # "unweighted" (tasks per cap) | "weighted" (energy per cap)
+                "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -346,7 +346,7 @@ if __name__ == "__main__":
                 "p_lines": 2,
                 "sw": None,
                 "cap_limit": 2,
-                "qp_weighting": "weighted",
+                "qp_weighting": "standing",
                 "replan_trigger": "depth",
                 "replan_depth": -1,  # the depth trigger never fires: a static plan
                 "forecast_horizon": 1,
@@ -369,27 +369,27 @@ if __name__ == "__main__":
         ],
         # names=[f"unweighted/src{i}" for i in range(4)],
         names=[
-            f"weighted_replan_adapt_airbag_vmax/src{i}" for i in range(1, 6)
+            f"standing_replan_adapt_airbag_vmax/src{i}" for i in range(1, 6)
         ] + [
-            f"weighted_replan_static_airbag_vmax/src{i}" for i in range(1, 6)
+            f"standing_replan_static_airbag_vmax/src{i}" for i in range(1, 6)
         ] + [
-            f"weighted_replan_adapt_noAirbag_vmax/src{i}" for i in range(1, 6)
+            f"standing_replan_adapt_noAirbag_vmax/src{i}" for i in range(1, 6)
         ] + [
-            f"weighted_replan_static_noAirbag_vmax/src{i}" for i in range(1, 6)
+            f"standing_replan_static_noAirbag_vmax/src{i}" for i in range(1, 6)
         ] + [
-            f"weighted_noreplan_noAirbag_vmax/src{i}" for i in range(1, 6)
+            f"standing_noreplan_noAirbag_vmax/src{i}" for i in range(1, 6)
         ]
         +
         [
-            f"weighted_replan_adapt_airbag_vmax_one/src{i}" for i in range(1, 6)
+            f"standing_replan_adapt_airbag_vmax_one/src{i}" for i in range(1, 6)
         ] + [
-            f"weighted_replan_static_airbag_vmax_one/src{i}" for i in range(1, 6)
+            f"standing_replan_static_airbag_vmax_one/src{i}" for i in range(1, 6)
         ] + [
-            f"weighted_replan_adapt_noAirbag_vmax_one/src{i}" for i in range(1, 6)
+            f"standing_replan_adapt_noAirbag_vmax_one/src{i}" for i in range(1, 6)
         ] + [
-            f"weighted_replan_static_noAirbag_vmax_one/src{i}" for i in range(1, 6)
+            f"standing_replan_static_noAirbag_vmax_one/src{i}" for i in range(1, 6)
         ] + [
-            f"weighted_noreplan_noAirbag_vmax_one/src{i}" for i in range(1, 6)
+            f"standing_noreplan_noAirbag_vmax_one/src{i}" for i in range(1, 6)
         ],
     )
 

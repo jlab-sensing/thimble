@@ -49,7 +49,12 @@ VISIT_RULES = ("one", "exp", "max")
 CERTIFICATES = ("current", "capacity", "mixed")
 REPLAN_FALLBACKS = ("presolve", "keep")
 WAKE_RULES = ("energy", "vmax")
-QP_WEIGHTINGS = ("unweighted", "weighted")
+QP_WEIGHTINGS = ("unweighted", "weighted", "standing")
+# qp_weighting="standing": the time over which a board capacitor's standing
+# leakage counts. By default 1/kappa (kappa = 0.01 /s, Eq. (leak-bound)), the
+# leakage model's own time constant: I = kappa C V discharges a held capacitor
+# as exp(-kappa t), whatever its size. No harvest forecast or trace is needed.
+DEFAULT_STANDING_TIME = 1 / 0.01  # s
 CHAIN_ESTIMATES = ("true", "learned")
 _OK = ("OPTIMAL", "FEASIBLE")
 
@@ -422,6 +427,7 @@ def build_model(
     qp_weighting: str = "weighted",
     feasibility_mask: np.ndarray | None = None,
     extra_constraints: list | None = None,
+    standing_energy: np.ndarray | None = None,
 ) -> AssignmentModel:
     """
     Build the sparse matrix representation of the constraints, Eq. (program).
@@ -440,6 +446,10 @@ def build_model(
     qp_weighting:
         "unweighted"  load operator M5 (tasks per capacitor).
         "weighted"    load operator M5 diag(d) / max(d) (energy per capacitor).
+        "standing"    load operator [diag(L) | M5's y blocks] diag(w) / max(w)
+                      with w = [standing_energy; d]: each capacitor's load is
+                      its standing leakage over the standing time, when it is
+                      on the board, plus the task energy assigned to it.
 
     feasibility_mask:
         Optional (N, K) boolean f_ij that replaces the mask computed from
@@ -448,6 +458,10 @@ def build_model(
     extra_constraints:
         Optional list of (A_rows, b_rows) pairs in z-space, appended to
         A z <= b (frozen hardware, board coverage, near-term trajectories).
+
+    standing_energy:
+        L_j T per capacitor (J), shape (K,); required by qp_weighting
+        "standing" and ignored otherwise.
     """
 
     if qp_weighting not in QP_WEIGHTINGS:
@@ -567,6 +581,18 @@ def build_model(
 
     if qp_weighting == "weighted":
         load_operator = (M5 @ sp.diags(d / d_mat.max())).tocsr()
+    elif qp_weighting == "standing":
+        if standing_energy is None:
+            raise ValueError('qp_weighting="standing" needs standing_energy')
+        standing = np.asarray(standing_energy, dtype=float)
+        if standing.shape != (K,):
+            raise ValueError(
+                f"standing_energy must have shape ({K},)... has {standing.shape}"
+            )
+        # M5 with I_K in its (zero) x block: load_j = L_j T x_j + sum_i d_ij y_ij
+        loads = sp.hstack([sp.eye(K), M5[:, K:]], format="csr")
+        w = np.concatenate([standing, d_mat.reshape(-1)])
+        load_operator = (loads @ sp.diags(w / w.max())).tocsr()
     else:
         load_operator = M5
 
@@ -806,6 +832,8 @@ def solve_assignment(
 
 
 class TaskAssigner:
+    standing_time = None  # s; set when qp_weighting is "standing"
+
     def __init__(
         self,
         caps,
@@ -818,6 +846,7 @@ class TaskAssigner:
         cover_board=True,
         sigma_max=None,
         max_replan_depth=32,
+        standing_time=None,
     ):
         if certificate not in CERTIFICATES:
             raise ValueError(
@@ -849,6 +878,10 @@ class TaskAssigner:
             raise ValueError(f"max_replan_depth must be >= 1, got {max_replan_depth}")
         self.sigma_max = sigma_max
         self.max_replan_depth = max_replan_depth
+        if qp_weighting == "standing":
+            self.standing_time = (
+                DEFAULT_STANDING_TIME if standing_time is None else standing_time
+            )
         self.task_energy = [t.cost * t.duration for t in tasks]  # E_i (J)
         self._next_replan_at = None
         self._spread_chain = None  # P the cached intervals were computed for
@@ -878,6 +911,7 @@ class TaskAssigner:
             caps=tmp,
             energy_costs=energy_costs,
             qp_weighting=self.qp_weighting,
+            standing_energy=self._standing_energy(tmp),
         )
         result = solve_assignment(model)
         if result["status"] not in _OK:
@@ -967,11 +1001,20 @@ class TaskAssigner:
             caps=self.caps,
             energy_costs=energy_costs,
             qp_weighting=self.qp_weighting,
+            standing_energy=self._standing_energy(self.caps),
             feasibility_mask=mask,
             extra_constraints=extra,
         )
 
         return solve_assignment(model)
+
+    def _standing_energy(self, caps):
+        """L_j T: each capacitor's leakage power at its present voltage over
+        standing_time (V_max in the presolve, the charge state in replans);
+        None unless qp_weighting is "standing"."""
+        if self.qp_weighting != "standing":
+            return None
+        return np.array([c.leakage * c.voltage for c in caps]) * self.standing_time
 
     def depth_schedule(self, config=None, root=None, P=None):
         """
@@ -1060,6 +1103,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         wake_margin=1.1,
         sigma_max=None,
         max_replan_depth=32,
+        standing_time=None,
         chain_estimate="true",
         a_window=32,
         b_window=32,
@@ -1092,8 +1136,10 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         self._full = set()  # caps inside the band after reaching v_max
         self._fed_task = None  # task during which the running cap filled
 
-        # qp_weighting: "unweighted" (M5) or "weighted" (M5 diag(d)), for the
-        # presolve and for replans.
+        # qp_weighting: "unweighted" (M5), "weighted" (M5 diag(d)) or
+        # "standing" (weighted, plus each board capacitor's leakage over
+        # standing_time; None: DEFAULT_STANDING_TIME), for the presolve and
+        # for replans.
         self.qp_weighting = qp_weighting
 
         # replan_trigger:
@@ -1208,6 +1254,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
             cover_board=cover_board,
             sigma_max=sigma_max,
             max_replan_depth=max_replan_depth,
+            standing_time=standing_time,
         )
 
         result = self.assigner.presolve()
