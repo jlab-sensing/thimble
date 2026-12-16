@@ -39,7 +39,8 @@ A, B = 0.95, 0.03  # P(analyze -> measure), P(rx -> tx), as run_thimble_configs.
 RUNTIME = dict(wake_rule="vmax", harvest_routing="fallback")  # vmax is LEACS's own rule
 # True: charge every task's capacitor to the wake rule (V_max) before it starts,
 # as LEACS's trace replay does; False: chain tasks on residual charge, as Thimble
-CHARGE_EVERY_TASK = True
+# CHARGE_EVERY_TASK = True
+CHARGE_EVERY_TASK = False
 SOURCE = dict(downsample=10000)  # add filename=... for another Bonito source
 # LEACS ranks on node0 and is tested on the held-out nodes, the ones
 # run_thimble_configs.py uses
@@ -50,7 +51,8 @@ TRAIN_DURATION, TEST_DURATION = 1200, 3600  # simulated seconds
 # None: rank every static plan on TRAIN_NODE first (264 runs here); a plan,
 # e.g. ranking.csv's winner, skips the ranking.
 # PLAN = None
-PLAN = "0.2.2.2"  # Thimble standing's presolve split: measure 1.0 mF, rest 2.2 mF
+# PLAN = "0.2.2.2"  # Thimble standing's presolve split: measure 1.0 mF, rest 2.2 mF
+PLAN = "2.2.2.2"  # the doubled-catalog ranking winner
 # PLAN = "2222"  # the winner on the single catalog (one capacitor per value)
 
 
