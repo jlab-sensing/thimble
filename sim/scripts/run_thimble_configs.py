@@ -1,6 +1,80 @@
 #!/usr/bin/env python
 
-"""Run LEACS simulation."""
+"""Run Thimble (LeacSimConfig) on the pwr_cars Bonito trace, node1 to node5.
+
+simulation_config_matrix crosses the source dicts (node1..node5; node0 trains
+LEACS) with the LeacSimConfig dicts below. Each config's results go to
+data/submission/thimble/ as one pickle named by its startup hash.
+
+LeacSimConfig options set in the dicts
+--------------------------------------
+Circuit (CapacitorStorageSimConfig; src, caps, sink and name come from the matrix)
+  p_lines           switched power lines per capacitor (2: charge + load line)
+  sw                switch model, e.g. Switches.IdealSwitch(); None: the
+                    models.py default
+
+Design-time board and objective (the presolve)
+  cap_limit         M, most capacitors on the board
+  qp_weighting      load operator of the quadratic objective:
+                    "unweighted" tasks per capacitor
+                    | "weighted" task energy per capacitor
+                    | "standing" weighted, plus each board capacitor's
+                      standing leakage L_j * standing_time (task costs then
+                      leave leakage out, so it counts once)
+  standing_time     s, "standing" only; None: 1/kappa = 100 s
+
+When to replan
+  replan_trigger    "depth" every replan_depth task transitions (or on the
+                      sigma_max schedule)
+                    | "forecast" when some capacitor may be overdrawn within
+                      forecast_horizon transitions
+  replan_depth      depth trigger interval; <= 0 never replans (a static plan)
+  sigma_max         J, "depth" only; None: every replan_depth transitions
+                    | float: the next replan at the first depth where the
+                      energy forecast's standard deviation reaches sigma_max
+                      (capped at max_replan_depth)
+  forecast_horizon  h, transitions the "forecast" trigger looks ahead
+  forecast_risk     epsilon: "forecast" replans when P(overdraw within h) > epsilon
+
+What a replan solves
+  visit_rule        visit counts n_i that scale the costs d_ij: "one"
+                    | "exp" (expected visits) | "max" (worst case)
+  visit_depth       D, transitions from the active task the counts cover
+  certificate       energy a replan checks each task against:
+                    "mixed" (tasks within forecast_horizon vs stored energy,
+                      later ones vs a full charge)
+                    | "current" (all vs stored) | "capacity" (all vs full)
+  freeze_board      True: replans keep the presolve's capacitors and change
+                      only which task uses which
+                    | False: replans may pick any cap_limit capacitors
+  cover_board       True: every board capacitor keeps at least one task
+                    | False: replans may concentrate tasks on fewer
+  replan_fallback   on a stranded or infeasible replan: "presolve" (revert to
+                    the design-time map) | "keep" (keep the current map)
+
+Runtime
+  wake_rule         "vmax" wake once the charging capacitor reaches V_max, as
+                      LEACS assumes
+                    | "energy" once it holds wake_margin x the resumed
+                      task's energy
+  wake_margin       "energy" wake target, in runs of the resumed task
+  harvest_routing   "children" charge the next tasks' capacitors, else idle
+                    | "fallback" then the running capacitor, then another
+                      board capacitor
+  charge_band       V: while awake, a capacitor that reached V_max counts as
+                    full until it falls this far below
+  a_window          L_a, window of the Beta-Binomial estimate of a
+  b_window          L_b, window of the Beta-Binomial estimate of b
+                    (both only with chain_estimate="learned"; default "true")
+  airbag            True: when a task cannot finish, replan rooted at it
+                      before pausing
+                    | False: pause at once (a static plan never replans)
+
+Set on every config after the matrix (CHARGE_EVERY_TASK, not a dict key)
+  charge_every_task True: every task starts only once its capacitor meets the
+                      wake rule, as LEACS's trace replay does
+                    | False: a task starts on residual charge when it can finish
+"""
 
 import os
 import time
