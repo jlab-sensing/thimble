@@ -50,7 +50,7 @@ ASSIGNER_PARAMS = {
     "max_replan_depth",
     "standing_time",
 }
-DERIVED_PARAMS = {"planner", "trace", "node", "duration", "farads"}
+DERIVED_PARAMS = {"planner", "leacs_plan", "trace", "node", "duration", "farads"}
 SOURCE_PARAMS = ("trace", "node")  # compare() averages over these by default
 SHORT = {  # report headers (energies in mJ there); events lose their n_ prefix
     "src_energy": "src_mJ",
@@ -73,7 +73,7 @@ PLOT_METRICS = {  # plot_variants panels: result -> title
     "n_airbag_fail": "airbag: task paused",
     "n_airbag_pass": "airbag: task saved",
 }
-BASELINE = {"planner": "leacs"}  # variant, by displayed value
+BASELINE = {"planner": "leacs", "leacs_plan": "2.2.2.2"}  # variant, by displayed value
 QC_LIMITS = {  # energy checks: a run passes when each value is at most its limit
     "harvest_ratio": 1.01,  # harvested / trace energy
     "excess_frac": 0.01,  # energy delivered above the trace power, / trace energy
@@ -102,6 +102,7 @@ class RunParams:
     """What defines a run. Run names repeat across variants; these do not."""
 
     planner: str  # "leacs" (LeacsPlanConfig: one fixed plan) or "thimble"
+    leacs_plan: str | None  # LEACS's fixed plan (plan_string); None for thimble
     trace: str  # trace file
     node: str  # node within the trace file
     duration: float  # s
@@ -137,10 +138,13 @@ class RunParams:
     @classmethod
     def from_config(cls, cfg) -> RunParams:
         src = cfg.src
+        leacs = type(cfg).__name__ == "LeacsPlanConfig"
+        a = cfg.assigner
         kw = {
-            "planner": "leacs"
-            if type(cfg).__name__ == "LeacsPlanConfig"
-            else "thimble",
+            "planner": "leacs" if leacs else "thimble",
+            "leacs_plan": plan_string(cfg.presolve_assignment, a.K, a.N)
+            if leacs
+            else None,
             "trace": src.filename,
             "node": src.name,
             "duration": float(src.duration),

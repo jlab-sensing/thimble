@@ -69,6 +69,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
+                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -101,6 +102,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
+                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -133,6 +135,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
+                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -165,6 +168,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
+                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -196,6 +200,7 @@ if __name__ == "__main__":
                 "sw": None,
                 "cap_limit": 2,
                 "qp_weighting": "standing",
+                "standing_time": 200.0,
                 "replan_trigger": "depth",
                 "replan_depth": -1,  # the depth trigger never fires: a static plan
                 "forecast_horizon": 1,
@@ -223,6 +228,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
+                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -255,6 +261,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
+                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -287,6 +294,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
+                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -319,6 +327,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
+                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -350,6 +359,7 @@ if __name__ == "__main__":
                 "sw": None,
                 "cap_limit": 2,
                 "qp_weighting": "standing",
+                "standing_time": 200.0,
                 "replan_trigger": "depth",
                 "replan_depth": -1,  # the depth trigger never fires: a static plan
                 "forecast_horizon": 1,

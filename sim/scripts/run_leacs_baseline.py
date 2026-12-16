@@ -49,7 +49,8 @@ TRAIN_SEEDS, TEST_SEEDS = [100, 101], [1]
 TRAIN_DURATION, TEST_DURATION = 1200, 3600  # simulated seconds
 # None: rank every static plan on TRAIN_NODE first (264 runs here); a plan,
 # e.g. ranking.csv's winner, skips the ranking.
-PLAN = None
+# PLAN = None
+PLAN = "0.2.2.2"  # Thimble standing's presolve split: measure 1.0 mF, rest 2.2 mF
 # PLAN = "2222"  # the winner on the single catalog (one capacitor per value)
 
 
