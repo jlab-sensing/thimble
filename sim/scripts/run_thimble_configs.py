@@ -18,6 +18,9 @@ from sim.state_machines import MATRSinkSM
 
 filepath = os.path.dirname(__file__)
 results_dir = os.path.join(filepath, "..", "data", "submission", "thimble")
+# charge_every_task: see LeacSimConfig. True matches the LEACS baseline
+# (run_leacs_baseline.py), so the two differ only in their plans.
+CHARGE_EVERY_TASK = True
 
 if __name__ == "__main__":
     A = 0.95  # P(analyze -> measure)
@@ -392,6 +395,13 @@ if __name__ == "__main__":
             f"standing_noreplan_noAirbag_vmax_one/src{i}" for i in range(1, 6)
         ],
     )
+
+    if CHARGE_EVERY_TASK:
+        for cfg in configs:
+            cfg.charge_every_task = True
+            # LeacSimConfig hashed itself in __init__; rehash so the saved
+            # pickle's name (the cache key) sees the setting.
+            cfg.save_startup_hash()
 
     runner = SimulationRunner(configs, results_dir=results_dir)
     start = time.time()
