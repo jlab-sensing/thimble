@@ -35,11 +35,15 @@ from sim.state_machines import MATRSinkSM
 # 1.0, 1.5, 2.2, 3.3, 4.7, 6.8 mF, two of each, as run_thimble_configs.py
 CATALOG = capacitor_list(1e-3, 6.8e-3, decade="E6") * 2
 CAP_LIMIT = 2  # LEACS's M
-A, B = 0.95, 0.03  # P(analyze -> measure), P(rx -> tx), as run_thimble_configs.py
-RUNTIME = dict(wake_rule="vmax", harvest_routing="fallback")  # vmax is LEACS's own rule
+# A, B = 0.95, 0.03  # P(analyze -> measure), P(rx -> tx), as run_thimble_configs.py
+A, B = 0.65, 0.25  # the altered chain; PLAN stays the a=0.95, b=0.03 ranking's winner
+# RUNTIME = dict(wake_rule="vmax", harvest_routing="fallback")  # vmax is LEACS's own rule
+# "energy": wake at wake_margin (LeacSimConfig default 1.1) x one run, as Thimble
+RUNTIME = dict(wake_rule="energy", harvest_routing="fallback")
 # True: charge every task's capacitor to the wake rule (V_max) before it starts,
 # as LEACS's trace replay does; False: chain tasks on residual charge, as Thimble
-CHARGE_EVERY_TASK = True
+# CHARGE_EVERY_TASK = True
+CHARGE_EVERY_TASK = False
 SOURCE = dict(downsample=10000)  # add filename=... for another Bonito source
 # LEACS ranks on node0 and is tested on the held-out nodes, the ones
 # run_thimble_configs.py uses
@@ -50,11 +54,17 @@ TRAIN_DURATION, TEST_DURATION = 1200, 3600  # simulated seconds
 # None: rank every static plan on TRAIN_NODE first (264 runs here); a plan,
 # e.g. ranking.csv's winner, skips the ranking.
 PLAN = None
+# PLAN = "0.2.2.2"  # Thimble standing's presolve split: measure 1.0 mF, rest 2.2 mF
+# PLAN = "2.2.2.2"  # the doubled-catalog ranking winner (a=0.95, b=0.03, vmax)
 # PLAN = "2222"  # the winner on the single catalog (one capacitor per value)
 
 
 filepath = os.path.dirname(__file__)
-OUT = os.path.join(filepath, "..", "data", "submission", "leacs_vmax", "")
+# OUT = os.path.join(filepath, "..", "data", "submission", "leacs_vmax", "")
+# one directory per wake rule: leacs_vmax/, leacs_energy/
+OUT = os.path.join(
+    filepath, "..", "data", "submission", f"leacs_{RUNTIME['wake_rule']}", ""
+)
 
 # Old filepaths for reference
 # OUT = "/home/mwmaster/catch/thimble_sims/leacs_baseline_node0"

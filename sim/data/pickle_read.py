@@ -43,8 +43,23 @@ from matplotlib.ticker import PercentFormatter
 from sim.callback import LeacSimConfig
 
 PASS_FAIL = ("replan", "airbag")  # events counted as <name>_pass / <name>_fail
-ASSIGNER_PARAMS = {"certificate", "freeze_board", "cover_board", "max_replan_depth"}
-DERIVED_PARAMS = {"planner", "trace", "node", "duration", "farads"}
+ASSIGNER_PARAMS = {
+    "certificate",
+    "freeze_board",
+    "cover_board",
+    "max_replan_depth",
+    "standing_time",
+}
+DERIVED_PARAMS = {
+    "planner",
+    "leacs_plan",
+    "trace",
+    "node",
+    "duration",
+    "farads",
+    "a",
+    "b",
+}
 SOURCE_PARAMS = ("trace", "node")  # compare() averages over these by default
 SHORT = {  # report headers (energies in mJ there); events lose their n_ prefix
     "src_energy": "src_mJ",
@@ -67,7 +82,15 @@ PLOT_METRICS = {  # plot_variants panels: result -> title
     "n_airbag_fail": "airbag: task paused",
     "n_airbag_pass": "airbag: task saved",
 }
-BASELINE = {"planner": "leacs"}  # variant, by displayed value
+# variant, by displayed value
+# BASELINE = {"planner": "leacs", "leacs_plan": "2.2.2.2"}
+BASELINE = {
+    "planner": "leacs",
+    "leacs_plan": "2.2.2.2",
+    "charge_every_task": "False",
+    "a": "0.65",
+    "wake_rule": "energy",
+}
 QC_LIMITS = {  # energy checks: a run passes when each value is at most its limit
     "harvest_ratio": 1.01,  # harvested / trace energy
     "excess_frac": 0.01,  # energy delivered above the trace power, / trace energy
@@ -96,10 +119,13 @@ class RunParams:
     """What defines a run. Run names repeat across variants; these do not."""
 
     planner: str  # "leacs" (LeacsPlanConfig: one fixed plan) or "thimble"
+    leacs_plan: str | None  # LEACS's fixed plan (plan_string); None for thimble
     trace: str  # trace file
     node: str  # node within the trace file
     duration: float  # s
     farads: tuple[float, ...]  # capacitor bank
+    a: float  # sink chain: P(analyze -> measure)
+    b: float  # sink chain: P(rx -> tx)
     p_lines: int
     cap_limit: int
     replan_depth: int
@@ -119,6 +145,7 @@ class RunParams:
     wake_margin: float
     sigma_max: float | None
     max_replan_depth: int
+    standing_time: float | None  # s, qp_weighting "standing" only
     chain_estimate: str | tuple[float, float]
     a_window: int
     b_window: int
@@ -130,14 +157,19 @@ class RunParams:
     @classmethod
     def from_config(cls, cfg) -> RunParams:
         src = cfg.src
+        leacs = type(cfg).__name__ == "LeacsPlanConfig"
+        a = cfg.assigner
         kw = {
-            "planner": "leacs"
-            if type(cfg).__name__ == "LeacsPlanConfig"
-            else "thimble",
+            "planner": "leacs" if leacs else "thimble",
+            "leacs_plan": plan_string(cfg.presolve_assignment, a.K, a.N)
+            if leacs
+            else None,
             "trace": src.filename,
             "node": src.name,
             "duration": float(src.duration),
             "farads": tuple(cfg.farads()),
+            "a": cfg.sm.a,
+            "b": cfg.sm.b,
         }
         for f in fields(cls):
             if f.name in ASSIGNER_PARAMS:
