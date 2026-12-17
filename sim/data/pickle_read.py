@@ -50,7 +50,16 @@ ASSIGNER_PARAMS = {
     "max_replan_depth",
     "standing_time",
 }
-DERIVED_PARAMS = {"planner", "leacs_plan", "trace", "node", "duration", "farads"}
+DERIVED_PARAMS = {
+    "planner",
+    "leacs_plan",
+    "trace",
+    "node",
+    "duration",
+    "farads",
+    "a",
+    "b",
+}
 SOURCE_PARAMS = ("trace", "node")  # compare() averages over these by default
 SHORT = {  # report headers (energies in mJ there); events lose their n_ prefix
     "src_energy": "src_mJ",
@@ -73,7 +82,14 @@ PLOT_METRICS = {  # plot_variants panels: result -> title
     "n_airbag_fail": "airbag: task paused",
     "n_airbag_pass": "airbag: task saved",
 }
-BASELINE = {"planner": "leacs", "leacs_plan": "2.2.2.2"}  # variant, by displayed value
+# variant, by displayed value
+# BASELINE = {"planner": "leacs", "leacs_plan": "2.2.2.2"}
+BASELINE = {
+    "planner": "leacs",
+    "leacs_plan": "2.2.2.2",
+    "charge_every_task": "False",
+    "a": "0.65",
+}
 QC_LIMITS = {  # energy checks: a run passes when each value is at most its limit
     "harvest_ratio": 1.01,  # harvested / trace energy
     "excess_frac": 0.01,  # energy delivered above the trace power, / trace energy
@@ -107,6 +123,8 @@ class RunParams:
     node: str  # node within the trace file
     duration: float  # s
     farads: tuple[float, ...]  # capacitor bank
+    a: float  # sink chain: P(analyze -> measure)
+    b: float  # sink chain: P(rx -> tx)
     p_lines: int
     cap_limit: int
     replan_depth: int
@@ -149,6 +167,8 @@ class RunParams:
             "node": src.name,
             "duration": float(src.duration),
             "farads": tuple(cfg.farads()),
+            "a": cfg.sm.a,
+            "b": cfg.sm.b,
         }
         for f in fields(cls):
             if f.name in ASSIGNER_PARAMS:

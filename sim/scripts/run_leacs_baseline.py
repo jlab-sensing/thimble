@@ -35,7 +35,8 @@ from sim.state_machines import MATRSinkSM
 # 1.0, 1.5, 2.2, 3.3, 4.7, 6.8 mF, two of each, as run_thimble_configs.py
 CATALOG = capacitor_list(1e-3, 6.8e-3, decade="E6") * 2
 CAP_LIMIT = 2  # LEACS's M
-A, B = 0.95, 0.03  # P(analyze -> measure), P(rx -> tx), as run_thimble_configs.py
+# A, B = 0.95, 0.03  # P(analyze -> measure), P(rx -> tx), as run_thimble_configs.py
+A, B = 0.65, 0.25  # the altered chain; PLAN stays the a=0.95, b=0.03 ranking's winner
 RUNTIME = dict(wake_rule="vmax", harvest_routing="fallback")  # vmax is LEACS's own rule
 # True: charge every task's capacitor to the wake rule (V_max) before it starts,
 # as LEACS's trace replay does; False: chain tasks on residual charge, as Thimble
