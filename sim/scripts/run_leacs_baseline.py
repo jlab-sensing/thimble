@@ -37,7 +37,9 @@ CATALOG = capacitor_list(1e-3, 6.8e-3, decade="E6") * 2
 CAP_LIMIT = 2  # LEACS's M
 # A, B = 0.95, 0.03  # P(analyze -> measure), P(rx -> tx), as run_thimble_configs.py
 A, B = 0.65, 0.25  # the altered chain; PLAN stays the a=0.95, b=0.03 ranking's winner
-RUNTIME = dict(wake_rule="vmax", harvest_routing="fallback")  # vmax is LEACS's own rule
+# RUNTIME = dict(wake_rule="vmax", harvest_routing="fallback")  # vmax is LEACS's own rule
+# "energy": wake at wake_margin (LeacSimConfig default 1.1) x one run, as Thimble
+RUNTIME = dict(wake_rule="energy", harvest_routing="fallback")
 # True: charge every task's capacitor to the wake rule (V_max) before it starts,
 # as LEACS's trace replay does; False: chain tasks on residual charge, as Thimble
 # CHARGE_EVERY_TASK = True

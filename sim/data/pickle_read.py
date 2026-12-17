@@ -89,6 +89,7 @@ BASELINE = {
     "leacs_plan": "2.2.2.2",
     "charge_every_task": "False",
     "a": "0.65",
+    "wake_rule": "energy",
 }
 QC_LIMITS = {  # energy checks: a run passes when each value is at most its limit
     "harvest_ratio": 1.01,  # harvested / trace energy
