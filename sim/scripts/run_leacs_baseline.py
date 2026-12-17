@@ -60,7 +60,11 @@ PLAN = None
 
 
 filepath = os.path.dirname(__file__)
-OUT = os.path.join(filepath, "..", "data", "submission", "leacs_vmax", "")
+# OUT = os.path.join(filepath, "..", "data", "submission", "leacs_vmax", "")
+# one directory per wake rule: leacs_vmax/, leacs_energy/
+OUT = os.path.join(
+    filepath, "..", "data", "submission", f"leacs_{RUNTIME['wake_rule']}", ""
+)
 
 # Old filepaths for reference
 # OUT = "/home/mwmaster/catch/thimble_sims/leacs_baseline_node0"
