@@ -1262,7 +1262,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         self.assignment = None
 
         # save the startup hash
-        self.save_startup_hash()
+        # self.save_startup_hash()
 
         tasks = tasks_from_sm(self.sink.sm)
 
@@ -1283,6 +1283,12 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         result = self.assigner.presolve()
         self.assignment = result["solution"]
         self.presolve_assignment = np.array(result["solution"], dtype=float)
+        # Hashed only now: certificate, freeze_board, cover_board,
+        # max_replan_depth and standing_time live on the assigner, so a hash
+        # taken before it existed gave configs that differ only in them one
+        # cache key (the saved pickle's name), and one's results stood in for
+        # the others'.
+        self.save_startup_hash()
 
         # set initial sm params
         pairs = self._decode_assignment_result(self.assignment)
