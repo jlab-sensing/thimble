@@ -1,6 +1,6 @@
 * Ideal P-channel MOSFET
 * Ports: D G S
-.SUBCKT IDEAL_PFET d g s PARAMS: Ron=0.1 Roff=1G Vth=1.0 Vw=0.3 Rg=1 Cgs=50p Cgd=10p Vf=0.7
+.SUBCKT IDEAL_PFET d g s PARAMS: Ron=0.1 Roff=1G Vth=1.0 Rg=1 Cgs=50p Cgd=10p Vf=0.7
 
 * Gate network
 Rg   g gi {Rg}
@@ -9,24 +9,11 @@ Cgd  gi d {Cgd}
 Rgs  gi s 1T
 
 * Channel: on when V(s) - V(gi) > Vth
-* S1   d s s gi SWP
-* Soft turn-on: the channel conductance rises smoothly from 1/Roff to 1/Ron as
-* V(s) - V(gi) crosses Vth, so the gate's RC ramp turns the switch on
-* gradually instead of in one step (as a real FET passes through its linear
-* region). A hard switch dropped a capacitor at another voltage onto a line in
-* one step; the inrush (tens of amps through Ron) stalled the solver
-* ("Timestep too small").
-* Bch  d s I = V(d,s) * (1/{Roff} + (1/{Ron} - 1/{Roff}) * 0.5 * (1 + tanh((V(s,gi) - {Vth}) / (2 * {Vw}))))
-* The ramp is a smoothstep, 3x^2 - 2x^3 of x = (V(s,gi) - Vth + Vw) / (2 Vw)
-* clamped to [0, 1]: exactly off below Vth - Vw and exactly on above Vth + Vw.
-* A logistic (tanh) ramp never reaches zero: its tail left every off switch at
-* ~44 kOhm, which bled each line into the idle capacitors so no capacitor
-* reached v_max.
-Bch  d s I = V(d,s) * (1/{Roff} + (1/{Ron} - 1/{Roff}) * pwr(min(max((V(s,gi) - {Vth} + {Vw}) / (2 * {Vw}), 0), 1), 2) * (3 - 2 * min(max((V(s,gi) - {Vth} + {Vw}) / (2 * {Vw}), 0), 1)))
+S1   d s s gi SWP
 
 * Body diode (anode at drain, cathode at source)
 Dbody d s DBODY
 
-* .MODEL SWP SW(Vt={Vth} Vh=0.3 Ron={Ron} Roff={Roff})
+.MODEL SWP SW(Vt={Vth} Vh=0.3 Ron={Ron} Roff={Roff})
 .MODEL DBODY D(IS=1e-12 N=1 RS=0.01 CJO=10p)
 .ENDS IDEAL_PFET
