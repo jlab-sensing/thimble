@@ -160,7 +160,7 @@ if __name__ == "__main__":
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
-                "wake_rule": "energy",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
                 "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
                 "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
                 #   | "fallback" (then the running cap, then another board cap)
@@ -193,7 +193,7 @@ if __name__ == "__main__":
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
-                "wake_rule": "energy",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
                 "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
                 "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
                 #   | "fallback" (then the running cap, then another board cap)
@@ -226,7 +226,7 @@ if __name__ == "__main__":
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
-                "wake_rule": "energy",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
                 "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
                 "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
                 #   | "fallback" (then the running cap, then another board cap)
@@ -259,7 +259,7 @@ if __name__ == "__main__":
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
-                "wake_rule": "energy",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
                 "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
                 "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
                 #   | "fallback" (then the running cap, then another board cap)
