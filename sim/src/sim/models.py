@@ -2285,15 +2285,10 @@ class CapacitorStorageSim:
         that includes all capacitors.
         """
 
-        # Below this node voltage the source and sink power-matching
-        # resistances are held at their values here (see send_data).
-        V_LOW = 0.1  # V
-
         def __init__(
             self,
             config: CapacitorStorageSimConfig,
             progress: Callable[[float], None] | None,
-            r_max: float = 1e12,
             **kwargs,
         ):
             """Sets the callback function.
@@ -2301,7 +2296,6 @@ class CapacitorStorageSim:
             Args:
                 config: Simulation configuration
                 progress: Callback function to take progress
-                r_max: Source resistance until the first solution point
             """
 
             # This line allows for mulitple instantiations of ngspice. See
@@ -2317,10 +2311,7 @@ class CapacitorStorageSim:
             # initial conditions
             self.v_pwr_source = self.config.min_pwr
             self.v_pwr_sink = self.config.min_pwr
-            # self.r_src = 1
-            # no source current before the first solution point sets r_src
-            self.r_src = r_max
-            self.r_max = r_max
+            self.r_src = 1
             self.r_sink = 1
 
 
@@ -2433,24 +2424,8 @@ class CapacitorStorageSim:
             if self.v_pwr_source < self.config.min_pwr:
                 # warnings.warn(f"Clamping source power ({self.v_pwr_source})to {self.config.min_pwr}")
                 self.v_pwr_source = self.config.min_pwr
-            # self.r_src = (v_src * v_src_pos - v_src**2) / self.v_pwr_source
-            # As V(src) -> 0 that resistance -> 0 (any resistance delivers ~0 W
-            # into a node at 0 V), so at start-up the source acted as an ideal
-            # supply and pushed tens of mJ above the trace into the empty
-            # capacitors. Below V_LOW the resistance is held at its value at
-            # V_LOW: the node still charges, and since V (V_pos - V) grows
-            # with V below V_pos / 2, the source never delivers more than the
-            # set power.
-            # Likewise, with the source off (V_pos = 0) or the node at or above
-            # it, the formula went negative and the clamp set 1e-9: the next
-            # step the source turned on into a near-short and delivered mJ in
-            # microseconds. Such a source delivers nothing: open it (r_max).
-            v_eff = max(v_src, self.V_LOW)
-            if v_src_pos - v_eff > 0:
-                self.r_src = (v_eff * v_src_pos - v_eff**2) / self.v_pwr_source
-                self.r_src = max(self.r_src, 1e-9)
-            else:
-                self.r_src = self.r_max
+            self.r_src = (v_src * v_src_pos - v_src**2) / self.v_pwr_source
+            self.r_src = max(self.r_src, 1e-9)
 
 
             # calculate sink power resistor
@@ -2459,13 +2434,7 @@ class CapacitorStorageSim:
             if self.v_pwr_sink < self.config.min_pwr:
                 # warnings.warn(f"Clamping sink power ({self.v_pwr_sink}) to {self.config.min_pwr}")
                 self.v_pwr_sink = self.config.min_pwr
-            # self.r_sink = v_sink**2 / self.v_pwr_sink
-            # As V(sink) -> 0 the constant-power load's resistance -> 0 and the
-            # clamp shorted the sink node, which held the lines near 0 V once
-            # the source no longer started as an ideal supply. Below V_LOW the
-            # resistance is held at its value at V_LOW, so the load draws at
-            # most the set power and less as the node falls.
-            self.r_sink = max(v_sink, self.V_LOW) ** 2 / self.v_pwr_sink
+            self.r_sink = v_sink**2 / self.v_pwr_sink
             self.r_sink = max(self.r_sink, 1e-9)
 
             # user defined callback
@@ -2509,7 +2478,7 @@ class CapacitorStorageSim:
         else:
             self.plotter = SimulationPlotter()
 
-        self.shared = self.CustomShared(config, progress, r_max=r_max, send_data=True)
+        self.shared = self.CustomShared(config, progress, send_data=True)
 
         # limited min/max resistance for load
         self.r_min = r_min
@@ -2529,7 +2498,6 @@ class CapacitorStorageSim:
             in_net: str,
             out_net: str,
             prefix: str,
-            tau_off: float | None = None,
         ) -> float:
             """Calculate R_series and add a series-R / shunt-C buffer to `circuit`.
 
@@ -2537,26 +2505,13 @@ class CapacitorStorageSim:
             (symmetric RC time constant `tau = R_series * c_parasitic`), and that
             downstream capacitance is negligible compared to `c_parasitic`.
 
-            With `tau_off`, the buffer is an asymmetric gate drive that breaks
-            before it makes. The PFET switches conduct with the gate low, so a
-            falling edge turns a switch on and a rising edge turns it off. The
-            falling edge still charges through R_series alone (`tau`); the
-            rising edge also conducts through a one-way conductance
-            `c_parasitic / tau_off`, so with `tau_off` << `tau` a switch opened
-            in a step stops conducting before one closed in the same step
-            starts: a dead time, as a gate driver inserts, so a capacitor
-            leaving a line never conducts together with one joining it.
-
             Args:
                 c_parasitic: Parasitic shunt capacitance in Farads (F).
-                tau: Desired rise/fall RC time constant in seconds (s); with
-                    `tau_off`, the turn-on (falling edge) time constant.
+                tau: Desired rise/fall RC time constant in seconds (s).
                 in_net: Input net name.
                 out_net: Output (buffered) net name.
                 prefix: Prefix for generated component names
-                    (`{prefix}_res`, `{prefix}_parasitic`, `{prefix}_fast`).
-                tau_off: Turn-off (rising edge) time constant in seconds (s);
-                    None: symmetric edges.
+                    (`{prefix}_res`, `{prefix}_parasitic`).
 
             Returns:
                 r_series in Ohms.
@@ -2570,21 +2525,6 @@ class CapacitorStorageSim:
 
             circuit.R(f"{prefix}_res", in_net, out_net, r_series)
             circuit.C(f"{prefix}_parasitic", out_net, circuit.gnd, c_parasitic)
-            if tau_off is not None:
-                if not 0 < tau_off < tau:
-                    raise ValueError("tau_off must be in (0, tau).")
-                # One-way conductance 1 / r_fast for rising edges, switched in
-                # smoothly over ~0.1 V (a diode here stalled the solver at the
-                # first gate step). No "off" in names: ngspice reads OFF in a
-                # device line as its initial-condition keyword.
-                r_fast = tau_off / c_parasitic
-                v = f"V({in_net},{out_net})"
-                circuit.B(
-                    f"{prefix}_fast",
-                    in_net,
-                    out_net,
-                    current_expression=f"{v} / {r_fast} * 0.5 * (1 + tanh({v} / 0.1))",
-                )
 
             return r_series
 
@@ -2601,9 +2541,6 @@ class CapacitorStorageSim:
         # include switch library
         sw = self.config.sw
         circuit.include(sw.library_realpath())
-        # Turn-off time constant of every switch's gate: tau = 10 us turns a
-        # switch on, gate_tau_off turns it off, leaving a few us of dead time.
-        gate_tau_off = 1e-6
 
 
         #
@@ -2663,7 +2600,6 @@ class CapacitorStorageSim:
                 in_net=f"ctrl_src_pwr{n}_pos",
                 out_net=f"ctrl_src_pwr{n}_pos_buf",
                 prefix=f"_ctrl_src_pwr{n}",
-                tau_off=gate_tau_off,
             )
 
             #
@@ -2709,7 +2645,6 @@ class CapacitorStorageSim:
                     in_net=f"ctrl_pwr{n}_c{idx}_pos",
                     out_net=f"ctrl_pwr{n}_c{idx}_pos_buf",
                     prefix=f"_ctrl_pwr{n}_c{idx}",
-                    tau_off=gate_tau_off,
                 )
 
                 #
@@ -2758,7 +2693,6 @@ class CapacitorStorageSim:
                 in_net=f"ctrl_sink_pwr{n}_pos",
                 out_net=f"ctrl_sink_pwr{n}_pos_buf",
                 prefix=f"_ctrl_sink_pwr{n}",
-                tau_off=gate_tau_off,
             )
 
             #
@@ -2873,11 +2807,6 @@ class CapacitorStorageSim:
             method="gear",
             maxord=2,
             cshunt=1e-14,
-            # 1 TOhm from every node to ground (3 pA at 3 V, far below capacitor
-            # leakage): without it, switching a charged line onto an empty
-            # capacitor can stall the solver ("Timestep too small" at a switch
-            # body diode), e.g. a wake-on-energy run on node1 at t = 5.77 s.
-            rshunt=1e12,
         )
 
         # print(self.simulator)
