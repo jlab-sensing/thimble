@@ -255,7 +255,10 @@ class Run:
     hash: str  # config startup hash, the pickle's file name
     name: str
     params: RunParams
-    events: Counter[str]  # by name; PASS_FAIL events split by their failed flag
+    # by name; PASS_FAIL events split by their failed flag. Task transitions
+    # (<task>2<task>) only for MATR: a generic chain has up to n(n-1) of
+    # them, and depth already counts them.
+    events: Counter[str]
     src_energy: float  # J
     sink_energy: float
     cap_energy: float
@@ -280,16 +283,23 @@ class Run:
             res = _Unpickler(f).load()
         cfg = res.config
         a = cfg.assigner
+        params = RunParams.from_config(cfg)
+        moves = (
+            set()
+            if params.chain == "MATR"
+            else {f"{s.name}2{t.name}" for s in cfg.sm.tasks for t in cfg.sm.tasks}
+        )
         return cls(
             path=path,
             hash=cfg.startup_hash,
             name=res.name,
-            params=RunParams.from_config(cfg),
+            params=params,
             events=Counter(
                 f"{e.name}_{'fail' if e.failed else 'pass'}"
                 if e.name in PASS_FAIL
                 else e.name
                 for e in res.events
+                if e.name not in moves
             ),
             src_energy=float(res.src_energy),
             sink_energy=float(res.sink_energy),
