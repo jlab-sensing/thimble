@@ -390,6 +390,15 @@ def plot_variants(
     if not by:
         raise ValueError("every run belongs to one variant; nothing to compare")
     df = to_frame(runs)
+    for p in sorted(set(baseline) - set(by)):
+        if p not in df.columns:
+            raise ValueError(f"baseline names {p!r}, not a run parameter")
+        shared = str(_shown(df[p].iloc[0]))
+        if shared != baseline[p]:
+            raise ValueError(
+                f"baseline {p}={baseline[p]}, but every run has {p}={shared}"
+            )
+    baseline = {p: v for p, v in baseline.items() if p in by}
     g = df.groupby(by, dropna=False)
     x = g.ngroup()
     keys = [k if isinstance(k, tuple) else (k,) for k in g.size().index]
