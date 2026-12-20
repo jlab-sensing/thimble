@@ -89,7 +89,7 @@ BASELINE = {
     "leacs_plan": "2.2.2.2",
     "charge_every_task": "False",
     "a": "0.65",
-    "wake_rule": "energy",
+    "wake_rule": "vmax",
 }
 QC_LIMITS = {  # energy checks: a run passes when each value is at most its limit
     "harvest_ratio": 1.01,  # harvested / trace energy
@@ -377,7 +377,9 @@ def plot_variants(
 ) -> Figure:
     """One panel per metric: each run's percent change from the baseline
     variant's run on the same source. `baseline` picks that variant by the
-    displayed value of its parameters and must match exactly one variant.
+    displayed value of its parameters and must match exactly one variant. A
+    baseline parameter that every run shares only has to have that value; it
+    does not narrow the choice.
 
     Variants run along x, each labelled with its variant parameters' values,
     top to bottom; the baseline's label is bold. Bars are each variant's mean
@@ -387,9 +389,6 @@ def plot_variants(
     by = variant_params(runs)
     if not by:
         raise ValueError("every run belongs to one variant; nothing to compare")
-    unknown = sorted(set(baseline) - set(by))
-    if unknown:
-        raise ValueError(f"baseline names {unknown}, not variant parameters {by}")
     df = to_frame(runs)
     g = df.groupby(by, dropna=False)
     x = g.ngroup()
