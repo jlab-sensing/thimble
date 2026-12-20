@@ -12,6 +12,7 @@ experiment harness (python -m harness.runner presolve) does every cell.
 """
 
 import csv
+import itertools
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -76,8 +77,8 @@ OUT = os.path.join(
 class LeacsPlanConfig(LeacSimConfig):
     """LeacSimConfig that runs one fixed static plan and never replans.
 
-    `plan` gives each task's capacitor index, in task order (measure, analyze,
-    tx, rx), e.g. "2222" = every task on the 2.2 mF capacitor. LEACS never
+    `plan` gives each task's capacitor index, in task order (for MATR measure,
+    analyze, tx, rx), e.g. "2222" = every task on the 2.2 mF capacitor. LEACS never
     replans, so it has no airbag either. charge_every_task: see LeacSimConfig.
     """
 
@@ -93,7 +94,7 @@ class LeacsPlanConfig(LeacSimConfig):
             z[j] = z[K + i * K + j] = 1.0  # select capacitor j; assign task i to it
         self.set_plan(z)
         self.presolve_assignment = z.copy()  # the design-time plan is LEACS's
-        self.sm.cap = self.caps[idx[0]]  # the node starts with measure
+        self.sm.cap = self.caps[idx[0]]  # the node starts with the first task
         # LeacSimConfig hashed itself before the plan existed; without a rehash
         # every plan shares one cache key (the saved pickle's name), and the
         # first plan's results stand in for all the others.
@@ -106,14 +107,19 @@ def plan_indices(plan):
     return [int(j) for j in (plan.split(".") if "." in plan else plan)]
 
 
-def static_plans(catalog, max_caps):
-    """Every plan LEACS may choose: each task fits a full charge (leakage at
-    V_max), at most max_caps capacitors. Returns (plan, n_caps, leakage W).
+def static_plans(catalog, max_caps, tasks):
+    """Every plan LEACS may choose for tasks: each task fits a full charge
+    (leakage at V_max), at most max_caps capacitors. Returns (plan, n_caps,
+    leakage W), in plan index order.
 
     Capacitors of equal value are interchangeable, so of the plans that put
     each task on the same value and share capacitors between the same tasks
-    (e.g. "2.2.2.2" and "8.8.8.8"), only the first is kept."""
-    tasks = tasks_from_sm(MATRSinkSM)
+    (e.g. "2.2.2.2" and "8.8.8.8"), only the first in index order is kept: the
+    one that uses each value's lowest-index copies, in order of first use.
+
+    Plans are built per board (a multiset of at most max_caps values), not by
+    scanning all len(catalog)**len(tasks) index tuples, so 16 tasks enumerate
+    in seconds."""
     full = []
     for C in catalog:
         cv = CVCapacitor(C)
@@ -127,23 +133,40 @@ def static_plans(catalog, max_caps):
         ]
         for t in tasks
     ]
+    copies = {}  # value -> its capacitor indices, lowest first
+    for j, C in enumerate(catalog):
+        copies.setdefault(C, []).append(j)
+    found = []
+    for m in range(1, max_caps + 1):
+        for board_values in itertools.combinations_with_replacement(sorted(copies), m):
+            counts = {v: board_values.count(v) for v in set(board_values)}
+            if any(k > len(copies[v]) for v, k in counts.items()):
+                continue
+            board = [j for v, k in counts.items() for j in copies[v][:k]]
+            options = [[j for j in board if fits[i][j]] for i in range(len(tasks))]
+            for p in itertools.product(*options):
+                # every board capacitor runs a task; equal-value copies are
+                # first used lowest index first
+                if len(set(p)) == m and _first_copies(p, catalog, copies):
+                    found.append(p)
     sep = "" if len(catalog) <= 10 else "."
-    plans, seen = [], set()
-    for p in np.ndindex(*[len(catalog)] * len(tasks)):
+    plans = []
+    for p in sorted(found):
         used = set(p)
-        if len(used) > max_caps or not all(fits[i][j] for i, j in enumerate(p)):
-            continue
-        first = {}
-        key = (
-            tuple(catalog[j] for j in p),
-            tuple(first.setdefault(j, len(first)) for j in p),
-        )
-        if key in seen:
-            continue
-        seen.add(key)
         leak = sum(full[j].leakage * full[j].voltage for j in used)
         plans.append((sep.join(map(str, p)), len(used), leak))
     return plans
+
+
+def _first_copies(p, catalog, copies):
+    """Whether plan p uses each value's copies in index order of first use."""
+    used = {}  # value -> copies of it seen so far
+    for j in dict.fromkeys(p):  # capacitors in order of first use
+        k = used.get(catalog[j], 0)
+        if j != copies[catalog[j]][k]:
+            return False
+        used[catalog[j]] = k + 1
+    return True
 
 
 def make_config(plan, node, seed, duration):
@@ -198,7 +221,7 @@ def rank_plans():
     """Simulate every static plan on the training node with every training
     seed, in batches so the waveforms don't pile up in memory. Ranking runs
     are not saved. A plan that fails on any seed is left out of the ranking."""
-    plans = static_plans(CATALOG, CAP_LIMIT)
+    plans = static_plans(CATALOG, CAP_LIMIT, tasks_from_sm(MATRSinkSM))
     jobs = [(p, seed) for p, _, _ in plans for seed in TRAIN_SEEDS]
     print(f"ranking {len(plans)} plans x {len(TRAIN_SEEDS)} seeds on {TRAIN_NODE}")
     scores, batch = {}, os.cpu_count() or 4
