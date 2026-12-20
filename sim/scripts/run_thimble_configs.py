@@ -98,9 +98,10 @@ results_dir = os.path.join(filepath, "..", "data", "submission", "thimble")
 CHARGE_EVERY_TASK = False
 
 if __name__ == "__main__":
-    A = 0.95  # P(analyze -> measure)
-    B = 0.03  # P(rx -> tx)
-
+    # A = 0.95  # P(analyze -> measure)
+    # B = 0.03  # P(rx -> tx)
+    A = 0.65  # P(analyze -> measure)
+    B = 0.25  # P(rx -> tx)
     # E6 catalog, millifarad decade: 1.0, 1.5, 2.2, 3.3, 4.7, 6.8 mF
     caps = capacitor_list(1e-3, 6.8e-3, decade="E6") * 2
 
@@ -144,7 +145,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
-                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
+                "standing_time": None,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -177,7 +178,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
-                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
+                "standing_time": None,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -210,7 +211,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
-                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
+                "standing_time": None,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -243,7 +244,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
-                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
+                "standing_time": None,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -275,7 +276,7 @@ if __name__ == "__main__":
                 "sw": None,
                 "cap_limit": 2,
                 "qp_weighting": "standing",
-                "standing_time": 200.0,
+                "standing_time": None,
                 "replan_trigger": "depth",
                 "replan_depth": -1,  # the depth trigger never fires: a static plan
                 "forecast_horizon": 1,
@@ -286,7 +287,7 @@ if __name__ == "__main__":
                 "freeze_board": False,
                 "cover_board": False,
                 "replan_fallback": "presolve",
-                "wake_rule": "energy",
+                "wake_rule": "vmax",
                 "wake_margin": 1.1,
                 "harvest_routing": "fallback",
                 "charge_band": 0.05,
@@ -303,7 +304,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
-                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
+                "standing_time": None,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -319,7 +320,7 @@ if __name__ == "__main__":
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
-                "wake_rule": "energy",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
                 "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
                 "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
                 #   | "fallback" (then the running cap, then another board cap)
@@ -336,7 +337,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
-                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
+                "standing_time": None,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -352,7 +353,7 @@ if __name__ == "__main__":
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
-                "wake_rule": "energy",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
                 "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
                 "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
                 #   | "fallback" (then the running cap, then another board cap)
@@ -369,7 +370,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
-                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
+                "standing_time": None,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -385,7 +386,7 @@ if __name__ == "__main__":
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
-                "wake_rule": "energy",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
                 "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
                 "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
                 #   | "fallback" (then the running cap, then another board cap)
@@ -402,7 +403,7 @@ if __name__ == "__main__":
                 # --- design-time board and objective
                 "cap_limit": 2,  # M: most capacitors on the board
                 "qp_weighting": "standing",  # "unweighted" (tasks per cap) | "weighted" (energy per cap) | "standing" (weighted + board standing leakage)
-                "standing_time": 200.0,  # s, "standing" only; None: 1/kappa = 100 s
+                "standing_time": None,  # s, "standing" only; None: 1/kappa = 100 s
                 # --- when to replan
                 "replan_trigger": "depth",  # "depth" (every replan_depth transitions) | "forecast" (overdraw risk)
                 "replan_depth": 2,  # depth trigger interval; -1: the depth trigger never fires
@@ -418,7 +419,7 @@ if __name__ == "__main__":
                 "cover_board": False,  # every board capacitor keeps at least one task
                 "replan_fallback": "presolve",  # infeasible replan: "presolve" (revert to design-time map) | "keep"
                 # --- runtime
-                "wake_rule": "energy",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
+                "wake_rule": "vmax",  # "vmax" (wake at V_max) | "energy" (wake_margin x one run, capped at full)
                 "wake_margin": 1.1,  # energy wake target, in runs of the resumed task
                 "harvest_routing": "fallback",  # "children" (next tasks' caps, else idle)
                 #   | "fallback" (then the running cap, then another board cap)
@@ -434,7 +435,7 @@ if __name__ == "__main__":
                 "sw": None,
                 "cap_limit": 2,
                 "qp_weighting": "standing",
-                "standing_time": 200.0,
+                "standing_time": None,
                 "replan_trigger": "depth",
                 "replan_depth": -1,  # the depth trigger never fires: a static plan
                 "forecast_horizon": 1,
@@ -445,7 +446,7 @@ if __name__ == "__main__":
                 "freeze_board": False,
                 "cover_board": False,
                 "replan_fallback": "presolve",
-                "wake_rule": "energy",
+                "wake_rule": "vmax",
                 "wake_margin": 1.1,
                 "harvest_routing": "fallback",
                 "charge_band": 0.05,
