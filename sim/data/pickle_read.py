@@ -56,6 +56,8 @@ DERIVED_PARAMS = {
     "trace",
     "node",
     "duration",
+    "chain",
+    "n_tasks",
     "farads",
     "a",
     "b",
@@ -124,8 +126,10 @@ class RunParams:
     node: str  # node within the trace file
     duration: float  # s
     farads: tuple[float, ...]  # capacitor bank
-    a: float  # sink chain: P(analyze -> measure)
-    b: float  # sink chain: P(rx -> tx)
+    chain: str  # sink chain label: "MATR" or e.g. "rand-n6-eps0.2-s3"
+    n_tasks: int  # tasks in the sink chain
+    a: float | None  # MATR chain: P(analyze -> measure); None for other chains
+    b: float | None  # MATR chain: P(rx -> tx); None for other chains
     p_lines: int
     cap_limit: int
     replan_depth: int
@@ -168,8 +172,11 @@ class RunParams:
             "node": src.name,
             "duration": float(src.duration),
             "farads": tuple(cfg.farads()),
-            "a": cfg.sm.a,
-            "b": cfg.sm.b,
+            # pickles from before the N-task sink have no chain name or tasks
+            "chain": getattr(cfg.sm, "name", "MATR"),
+            "n_tasks": len(cfg.sm.tasks) if hasattr(cfg.sm, "tasks") else 4,
+            "a": getattr(cfg.sm, "a", None),
+            "b": getattr(cfg.sm, "b", None),
         }
         for f in fields(cls):
             if f.name in ASSIGNER_PARAMS:

@@ -59,9 +59,10 @@ CHAIN_ESTIMATES = ("true", "learned")
 _OK = ("OPTIMAL", "FEASIBLE")
 
 
-def tasks_from_sm(sm_cls=MATRSinkSM) -> list[Task]:
-    """Planner tasks read from the state machine, so the two cannot drift."""
-    return [getattr(sm_cls.task, name).value for name in sm_cls.TASK_NAMES]
+def tasks_from_sm(sm=MATRSinkSM) -> list[Task]:
+    """Planner tasks read from the state machine (class or instance), so the
+    two cannot drift."""
+    return list(sm.tasks)
 
 
 @dataclass
@@ -1344,7 +1345,8 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         # Wake rule: a sleeping node resumes its task once that task's
         # capacitor holds the wake threshold (see wake_rule).
         if active == "sleep":
-            resume = self.last_substate or "measure"
+            # with no task run yet, the sink wakes into its first task
+            resume = self.last_substate or self.assigner.tasks[0].name
             j = cap_of[self.assigner.task_idx[resume]]
             if self._charged(resume, self.caps[j]):
                 self.sm.send("wake")
@@ -1384,7 +1386,9 @@ class LeacSimConfig(CapacitorStorageSimConfig):
 
         assigned, charging = None, []
         if active == "sleep":
-            resume = self.assigner.task_idx[self.last_substate or "measure"]
+            resume = self.assigner.task_idx[
+                self.last_substate or self.assigner.tasks[0].name
+            ]
             j = cap_of[resume]
             charging = [j]
             self.sm.cap = self.caps[j]  # wake test == charging cap
@@ -1436,7 +1440,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         root = (
             active
             if active not in (None, "sleep")
-            else (self.last_substate or "measure")
+            else (self.last_substate or self.assigner.tasks[0].name)
         )
         try:
             result = self.assigner.assign(
@@ -1589,7 +1593,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
                 root = (
                     active
                     if active not in (None, "sleep")
-                    else (self.last_substate or "measure")
+                    else (self.last_substate or self.assigner.tasks[0].name)
                 )
                 fire = self.assigner.depth_schedule(
                     self, root=self.assigner.task_idx[root], P=self._transition_rows()
@@ -1658,7 +1662,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
         root = (
             active
             if active not in (None, "sleep")
-            else (self.last_substate or "measure")
+            else (self.last_substate or self.assigner.tasks[0].name)
         )
         return visit_counts(
             self._transition_rows(),
@@ -1774,7 +1778,7 @@ class LeacSimConfig(CapacitorStorageSimConfig):
                         self.sm.cap = self.caps[cap_idx]
                     break
 
-        elif self.sm.sleep.is_active:
+        elif self.sm.state == "sleep":
             pass
 
         else:

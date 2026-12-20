@@ -13,8 +13,6 @@ dependencies = [
     "spicelib",
     "PySpice",
     "pandas",
-    "python-statemachine",
-    "pandas",
     "matplotlib",
     "ortools",
     "scipy",
@@ -26,6 +24,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "ruff",
+    "pytest",
 ]
 
 [tool.hatch.build.targets.wheel]
