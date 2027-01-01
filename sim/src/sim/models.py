@@ -9,6 +9,7 @@ import hashlib
 import math
 import os
 import pickle
+import shutil
 import tempfile
 import threading
 from abc import ABC
@@ -38,6 +39,8 @@ from tqdm import tqdm
 
 # disable matplotlib warnings for max figs
 plt.rcParams["figure.max_open_warning"] = 0
+
+DEFAULT_MAX_INDIVIDUAL_BARS = 8
 
 # Suppress warnings specifically from the NgSpiceShared class
 #import logging
@@ -3101,65 +3104,142 @@ class SimulationRunner:
         else:
             self.plotter = SimulationPlotter()
 
+    def _create_progress_bars(
+        self,
+        totals: list[float],
+        limit: int,
+    ) -> tuple[list[tqdm], bool, bool]:
+        """Create per-run bars or a single overall bar based on run count."""
+        n_runs = len(self.configs)
+        if n_runs <= limit:
+            bars = [
+                tqdm(
+                    total=totals[idx],
+                    desc=cfg.name,
+                    position=idx,
+                    bar_format=(
+                        "{desc}: {percentage:3.0f}%|{bar}| {elapsed}<{remaining}"
+                    ),
+                )
+                for idx, cfg in enumerate(self.configs)
+            ]
+            return bars, False, True
+
+        total_duration = sum(totals)
+        use_duration = total_duration > 0
+        overall = tqdm(
+            total=total_duration if use_duration else n_runs,
+            desc="Simulations",
+            bar_format=(
+                "{desc}: {percentage:3.0f}%|{bar}| {elapsed}<{remaining}{postfix}"
+            ),
+        )
+        overall.set_postfix_str(f"0/{n_runs} runs", refresh=False)
+        return [overall], True, use_duration
+
     def run(
         self,
         end_time: float = 2.0,
         progress_bar: bool = True,
+        max_individual_bars: int | None = None,
     ) -> list[SimulationResults]:
         """Runs simulations concurrently.
 
         Args:
             end_time: Duration of simulation
             progress_bar: Show progress bar
+            max_individual_bars: Maximum number of individual per-run bars
+                before switching to a single overall bar. Defaults to
+                min(DEFAULT_MAX_INDIVIDUAL_BARS, max(1, terminal_lines - 2)).
 
         Returns:
-            Dictionary containing the results.
+            List containing the results.
         """
+        if not self.configs:
+            self.results = []
+            return []
+
+        if not progress_bar:
+            with Pool(self.nproc) as p:
+                params = [(idx, cfg, None) for idx, cfg in enumerate(self.configs)]
+                results = p.starmap(self._run_sim, params)
+            self.results = results
+            return results
+
+        if max_individual_bars is None:
+            term_lines = shutil.get_terminal_size((80, 24)).lines
+            limit = min(DEFAULT_MAX_INDIVIDUAL_BARS, max(1, term_lines - 2))
+        else:
+            limit = max(0, max_individual_bars)
+
+        totals = [max(0.0, float(cfg.src.duration)) for cfg in self.configs]
+        n_runs = len(self.configs)
+        per_run = [0.0] * n_runs
+        completed = [False] * n_runs
+        done_count = 0
+        succeeded = False
 
         with Manager() as m:
             q = m.Queue()
+            bars, use_overall, use_duration = self._create_progress_bars(totals, limit)
 
-            if progress_bar:
-                # create bars
-                bars = []
-                for idx, cfg in enumerate(self.configs):
-                    bars.append(
-                        tqdm(
-                            total=cfg.src.duration,
-                            desc=cfg.name,
-                            position=idx,
-                            bar_format="{desc}: {percentage:3.0f}%|{bar}| {elapsed}<{remaining}",
-                        )
-                    )
+            def apply_duration_delta(idx: int, target: float) -> None:
+                delta = target - per_run[idx]
+                if delta > 0:
+                    per_run[idx] = target
+                    if not use_overall:
+                        bars[idx].update(delta)
+                    elif use_duration:
+                        bars[0].update(delta)
 
-                # function to update bars from queue
-                def listener():
-                    while True:
-                        msg = q.get()
-                        # handle sentinel indicating end of process
-                        if msg is None:
-                            break
-                        idx, sim_time = msg
-                        bars[idx].n = min(sim_time, bars[idx].total)
-                        bars[idx].refresh()
+            # function to update bars from queue in O(1) per event
+            def listener() -> None:
+                nonlocal done_count
+                while True:
+                    msg = q.get()
+                    # handle sentinel indicating end of process
+                    if msg is None:
+                        break
+                    kind = msg[0]
+                    if kind == "progress":
+                        _, idx, sim_time = msg
+                        clamped = min(max(0.0, float(sim_time)), totals[idx])
+                        apply_duration_delta(idx, clamped)
+                    elif kind == "done":
+                        _, idx = msg
+                        if use_overall and not completed[idx]:
+                            completed[idx] = True
+                            done_count += 1
+                            bars[0].set_postfix_str(
+                                f"{done_count}/{n_runs} runs", refresh=False
+                            )
+                            if not use_duration:
+                                bars[0].update(1)
+                        apply_duration_delta(idx, totals[idx])
 
-                t = threading.Thread(target=listener, daemon=True)
-                t.start()
+            t = threading.Thread(target=listener, daemon=True)
+            t.start()
 
             try:
                 with Pool(self.nproc) as p:
-                    params = []
-                    for idx, cfg in enumerate(self.configs):
-                        params.append((idx, cfg, q))
+                    params = [(idx, cfg, q) for idx, cfg in enumerate(self.configs)]
                     results = p.starmap(self._run_sim, params)
+                succeeded = True
             finally:
-                if progress_bar:
-                    q.put(None)
-                    t.join()
+                q.put(None)
+                t.join()
+                if succeeded:
+                    if use_overall and done_count < n_runs:
+                        bars[0].set_postfix_str(
+                            f"{n_runs}/{n_runs} runs", refresh=False
+                        )
                     for b in bars:
-                        b.n = b.total
+                        remaining = b.total - b.n
+                        if remaining > 0:
+                            b.update(remaining)
                         b.refresh()
-                        b.close()
+                for b in bars:
+                    b.close()
 
         self.results = results
 
@@ -3221,7 +3301,10 @@ class SimulationRunner:
         return None
 
     def _run_sim(
-        self, idx: int, config: CapacitorStorageSimConfig, queue: Queue
+        self,
+        idx: int,
+        config: CapacitorStorageSimConfig,
+        queue: Queue | None = None,
     ) -> SimulationResults:
         """Runs a single instance of the simulation.
 
@@ -3237,19 +3320,28 @@ class SimulationRunner:
         # load results if they exist
         result = self._check_results_exist(config)
         if result:
+            if queue is not None:
+                queue.put(("done", idx))
             return result
 
-        last = -1.0
-        step = config.src.duration / 200
+        progress: Callable[[float], None] | None = None
+        if queue is not None:
+            last = -1.0
+            step = config.src.duration / 200 if config.src.duration > 0 else 0.0
 
-        def progress(time: float):
-            nonlocal last
-            if time - last >= step:
-                last = time
-                queue.put((idx, time))
+            def _progress(time: float):
+                nonlocal last
+                if time - last >= step:
+                    last = time
+                    queue.put(("progress", idx, time))
+
+            progress = _progress
 
         sim = CapacitorStorageSim(config, progress=progress)
         result = sim.run()
+
+        if queue is not None:
+            queue.put(("done", idx))
 
         return result
 
