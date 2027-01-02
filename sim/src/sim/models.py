@@ -942,6 +942,12 @@ class CapacitorStorageSimConfig:
     # number of config objects
     count = 0
 
+    # allow_src_sink_connected: True skips the post-callback check that prevents
+    #   src and sink from sharing a power line. A class attribute so vars(self)
+    #   in _hash() and existing startup_hash values stay unchanged, matching
+    #   LeacSimConfig.charge_every_task.
+    allow_src_sink_connected: bool = False
+
     def __init__(
         self,
         src: Source,
@@ -1091,6 +1097,34 @@ class CapacitorStorageSimConfig:
         """
 
         return None
+
+
+def _check_src_sink_disconnected(
+    config: CapacitorStorageSimConfig, time: float
+) -> None:
+    """Raise if source and sink share any connected power line."""
+    if config.allow_src_sink_connected or not (
+        config.src.connected() and config.sink.connected()
+    ):
+        return
+
+    src_mask = 0
+    sink_mask = 0
+    for i in range(config.p_lines):
+        if config.src.state(i):
+            src_mask |= 1 << i
+        if config.sink.state(i):
+            sink_mask |= 1 << i
+
+    overlap = src_mask & sink_mask
+    if overlap:
+        lines = ", ".join(
+            str(i) for i in range(config.p_lines) if overlap & (1 << i)
+        )
+        raise RuntimeError(
+            f"Source and sink are both connected to power line(s) {lines} "
+            f"at t={time}s."
+        )
 
 
 class SimulationResults:
@@ -2307,6 +2341,7 @@ class CapacitorStorageSim:
             self.config = config
             self.progress = progress
             self.events: list[Event] = []
+            self._callback_error: RuntimeError | None = None
 
             # initial conditions
             self.v_pwr_source = self.config.min_pwr
@@ -2407,6 +2442,9 @@ class CapacitorStorageSim:
                 'time': (2e-05+0j)}
             """
 
+            if self._callback_error is not None:
+                return 0
+
             for idx, cap in enumerate(self.config.caps):
                 cap.voltage = data[f"c{idx}_pos"].real
 
@@ -2439,6 +2477,12 @@ class CapacitorStorageSim:
 
             # user defined callback
             events = self.config.callback(time)
+            try:
+                _check_src_sink_disconnected(self.config, time)
+            except RuntimeError as exc:
+                if self._callback_error is None:
+                    self._callback_error = exc
+                return 0
             if events:
                 self.events += events
 
@@ -2860,7 +2904,10 @@ class CapacitorStorageSim:
         """
 
         circuit = self._create_circuit()
+        self.shared._callback_error = None
         analysis, events = self._simulate(circuit)
+        if self.shared._callback_error is not None:
+            raise self.shared._callback_error
 
         # Calculate results
         results = SimulationResults(analysis, self.config, events)

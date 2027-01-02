@@ -1039,6 +1039,13 @@ class LeacSimConfig(CapacitorStorageSimConfig):
     #   startup hashes (and saved results); set it on the instance to enable.
     charge_every_task = False
 
+    # allow_src_sink_connected: callback() shares power line 1 when
+    #   harvest_routing="fallback" sets feed_active=True (see the
+    #   self.sm.time == 0.0 and `if feed_active:` branches below), preserving
+    #   existing behavior until a maintainer decides whether to refactor line
+    #   routing or keep this opt-in.
+    allow_src_sink_connected = True
+
     def __init__(
         self,
         # tasks,
